@@ -52,17 +52,23 @@ parent-side because of that ordering, not because of any permission carve-out.
    here is safe on the day it is created rather than on the day someone remembers to name it.
 2. **Skip self** — the file this run would itself append to (the live append target for the branch in
    progress).
-3. **Default-branch identity** — keep a candidate only if it exists on the default branch (`main`) AND
-   its working-tree bytes are byte-identical to the bytes there. Everything else is skipped: a
-   still-open branch that appended more entries locally differs from `main`, so its file is left alone.
-   Existence alone is not the test; identity is.
+3. **Default-branch identity** — keep a candidate only if it exists on the default branch AND its
+   working-tree bytes are byte-identical to the bytes of its remote-tracking copy, `origin/<default>`.
+   The default branch is the one the `Default branch` row of `AGENTS.md` § VCS names, else the one
+   `origin/HEAD` names, else `main`. Everything else is skipped: a still-open branch that appended more
+   entries locally differs from the default branch, so its file is left alone. Existence alone is not
+   the test; identity is.
 4. **Keeper** — this `README.md` is never a candidate.
 5. **Entry files only** — a non-entry file placed directly in this directory (a `.txt`, a stray note) is
    not the archive's to take.
 6. **Non-empty** — a zero-byte file would compare identical to anything and must not qualify on that.
 
-**Before any of the above runs, the fold checks its own name derivation**, because every filter in the
-list depends on it. Three failure shapes are refused, loudly and before the archive is touched at all:
+**Before any of the above runs, the fold checks that the default branch's copy is present.** Without
+`origin/<default>` every candidate reads as absent, so the fold would fold nothing and report success,
+as in a single-branch clone of another branch. It stops instead, touching nothing and naming
+`git remote set-branches --add origin <default> && git fetch origin <default>`.
+
+**It then checks its own name derivation**, because every filter in the list depends on it. Three failure shapes are refused, loudly and before the archive is touched at all:
 an empty name, a non-zero exit from the derivation, and — the one the other two structurally cannot
 see — a derivation that SUCCEEDS and is WRONG, detected by finding a file for this branch under a
 different username. That last case is the dangerous one: it returns a plausible name, so nothing about

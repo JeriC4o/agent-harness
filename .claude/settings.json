@@ -32,7 +32,9 @@
       "Bash(git commit -a*)",
       "Bash(git commit --all*)",
       "Bash(git commit . *)",
-      "Bash(git commit :/ *)"
+      "Bash(git commit :/ *)",
+      "Bash(git fetch --upl*)",
+      "Bash(git fetch * --upl*)"
     ],
     "deny": [
       "Edit(**/.env)",

@@ -225,6 +225,8 @@ at that heading.
 | `scripts/plan-freeze.sh` | `scripts/test-checklist-ledger.sh` |
 | `scripts/full-history.sh` | `scripts/test-plan-freeze.sh`, `scripts/test-checklist-ledger.sh`, `scripts/test-check-release.sh` |
 | `scripts/ref-current.sh`, `hooks/lib/default-branch.sh` | `scripts/test-check-release.sh` |
+| `skills/improve/SKILL.md`, `hooks/lib/default-branch.sh` | `scripts/test-fold.sh` |
+| `.claude/settings.json`, `templates/project/.claude/settings.json` | `scripts/test-hook-behaviour.sh` |
 | `scripts/check-plan-convergence-holding.py` | `scripts/test-check-plan-links.sh` |
 | `scripts/deliberate-absence.sh` | `scripts/test-check-plan-links.sh`, `scripts/test-check-plan-convergence.sh`, `scripts/test-plan-archive.sh` |
 | `docs/plan-invariants.md`, `ai-docs/plans/done/` | `scripts/test-plan-archive.sh` |

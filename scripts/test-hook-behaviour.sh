@@ -905,6 +905,65 @@ grep -qF 'installed copy' "${WORK}/perms.md" \
   && ok "§ Permissions carries the source-repository boundary, naming the registry (AC17)" \
   || bad "§ Permissions carries no installed-copy boundary bullet naming registry.json"
 
+# ---------------------------------------------------------------------------
+printf '\n== the fetch a could-not-run names runs unprompted; a fetch naming a program still asks ==\n'
+# ---------------------------------------------------------------------------
+# The host's matcher is modelled by the shell's glob: `Bash(P:*)` is P alone or
+# P and a space, any other `Bash(G)` is the glob G, and an ask rule wins over an
+# allow rule.
+decide(){ # <command> <allow list> <ask list> -> ask | allow | none
+  for list in "$3" "$2"; do
+    while IFS= read -r rule; do
+      case "$rule" in Bash\(*\)) ;; *) continue ;; esac
+      g=${rule#Bash(}; g=${g%)}
+      case "$g" in
+        *:\*) p=${g%:\*}; case "$1" in "$p"|"$p "*) [ "$list" = "$3" ] && echo ask || echo allow; return ;; esac ;;
+        *) case "$1" in $g) [ "$list" = "$3" ] && echo ask || echo allow; return ;; esac ;;
+      esac
+    done < "$list"
+  done
+  echo none
+}
+for sf in "${ROOT}/.claude/settings.json" "$TPL"; do
+  name=${sf#"${ROOT}/"}
+  if ! jq -r '.permissions.allow[]' "$sf" > "${WORK}/allow.txt" || ! jq -r '.permissions.ask[]' "$sf" > "${WORK}/ask.txt"; then
+    bad "${name}: its permission lists do not parse"; continue
+  fi
+  for row in 'Bash(git fetch:*)' 'Bash(git remote set-branches:*)'; do
+    grep -qxF -- "$row" "${WORK}/allow.txt" && ok "${name} allows ${row}" || bad "${name} does not allow ${row}"
+  done
+  for row in 'Bash(git fetch --upl*)' 'Bash(git fetch * --upl*)'; do
+    grep -qxF -- "$row" "${WORK}/ask.txt" && ok "${name} asks ${row}" || bad "${name} does not ask ${row}"
+  done
+  for c in 'git fetch origin main' 'git fetch --unshallow' 'git fetch --refetch --no-filter origin main' \
+           'git remote set-branches --add origin main'; do
+    check "${name}: [${c}] runs unprompted" "$(decide "$c" "${WORK}/allow.txt" "${WORK}/ask.txt")" "allow"
+  done
+  for c in 'git fetch --upload-pack=/x origin' 'git fetch --upl=/x origin' 'git fetch --upl /x origin' \
+           'git fetch origin main --uploa=/x' 'git fetch -q origin --upload-pack /x'; do
+    check "${name}: [${c}] asks" "$(decide "$c" "${WORK}/allow.txt" "${WORK}/ask.txt")" "ask"
+  done
+done
+
+# The ask rows cover every spelling git takes only while --upl is the shortest
+# prefix it reads as the option; a shorter one it accepted would slip past them.
+FP="${WORK}/fetch-probe"
+git init -q -b main "${FP}/up" && git -C "${FP}/up" -c user.email=t@t -c user.name=t commit -q --allow-empty -m s \
+  && git clone -q "${FP}/up" "${FP}/wc" 2>/dev/null
+if [ -d "${FP}/wc/.git" ]; then
+  for o in --u --up --upl; do
+    printf '#!/bin/sh\n: > "$0.ran"\nexit 1\n' > "${FP}/prog${o}"; chmod +x "${FP}/prog${o}"
+    git -C "${FP}/wc" fetch "${o}=${FP}/prog${o}" origin > "${FP}/out${o}" 2>&1
+  done
+  for o in --u --up; do
+    if grep -q 'ambiguous option' "${FP}/out${o}" && [ ! -e "${FP}/prog${o}.ran" ]; then ok "git refuses ${o} as ambiguous"
+    else bad "git no longer refuses ${o} as ambiguous: widen the ask rows to it"; fi
+  done
+  [ -e "${FP}/prog--upl.ran" ] && ok "git runs the program --upl names" || bad "git did not run the program --upl names"
+else
+  cannot "the upload-pack abbreviation probe: no throwaway clone could be made"
+fi
+
 
 # ---------------------------------------------------------------------------
 # The gate guard, leg by leg (PreToolUse|Bash index 6).
