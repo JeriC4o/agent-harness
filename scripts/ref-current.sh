@@ -7,7 +7,13 @@
 #       stdout. Never 1: a ref that cannot be shown current is no comparand, so
 #       no caller may turn it into a finding.
 #
-# Used by: check-release.sh (its base).
+# Run:  ref-current.sh --id-remote <dir>
+# Exit: 0, printing the remote a fetch by commit id names -- origin, else the
+#       only remote; `<remote>` when there are several and none is origin;
+#       nothing when there is none. The refusal below names the same one.
+#
+# Used by: check-release.sh (its base, and the remote its partial-clone remedy
+# names).
 #
 # A remote-tracking ref that RESOLVES is only the last fetch's copy, so a
 # caller that skipped the fetch would read an old tree and report on it. Only
@@ -29,6 +35,21 @@ ref=${2:-}
 
 cannot() { printf '%s\n' "$1"; exit 2; }
 
+id_remote() {
+  local remotes
+  remotes=$(git -C "$1" remote 2>/dev/null)
+  case $'\n'"$remotes"$'\n' in
+    *$'\n'origin$'\n'*) printf 'origin\n' ;;
+    *) case $remotes in '') ;; *$'\n'*) printf '<remote>\n' ;; *) printf '%s\n' "$remotes" ;; esac ;;
+  esac
+}
+
+if [ "$dir" = --id-remote ]; then
+  { [ -n "$ref" ] && [ -d "$ref" ]; } || cannot 'usage: ref-current.sh --id-remote <dir>'
+  id_remote "$ref"
+  exit 0
+fi
+
 { [ -n "$dir" ] && [ -n "$ref" ]; } || cannot 'usage: ref-current.sh <dir> <ref>'
 [ -d "$dir" ] || cannot "no such directory: ${dir}"
 
@@ -46,12 +67,8 @@ case $full in
       *[!0-9a-f]*) ;;
       *)
         if [ ${#ref} -eq 40 ] || [ ${#ref} -eq 64 ]; then
-          remotes=$(git -C "$dir" remote 2>/dev/null)
-          case $'\n'"$remotes"$'\n' in
-            *$'\n'origin$'\n'*) from=origin ;;
-            *) case $remotes in ''|*$'\n'*) from='<remote>' ;; *) from=$remotes ;; esac ;;
-          esac
-          [ -n "$remotes" ] \
+          from=$(id_remote "$dir")
+          [ -n "$from" ] \
             && cannot "${ref} is not a commit in this clone, so it cannot be read as given -- run: git fetch ${from} ${ref}"
         fi ;;
     esac

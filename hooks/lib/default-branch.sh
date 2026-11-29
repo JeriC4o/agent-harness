@@ -12,18 +12,22 @@ top=$(git -C "${1:-.}" rev-parse --show-toplevel 2>/dev/null) || exit 0
 # Only the row in the § VCS table counts: the section runs from its `## VCS`
 # heading to the next heading of level one or two outside a fence. A fence opens
 # on three or more backticks or tildes and closes only on a run of the same
-# character at least as long. A trailing CR is dropped first, so a CRLF profile
-# reads as its LF twin.
+# character at least as long with nothing but blanks after it, so a line such as
+# ```bash inside a fence does not close it. A trailing CR is dropped first, so a
+# CRLF profile reads as its LF twin.
 name=$(LC_ALL=C awk '
   function fence(s,   c, k) {
+    bare = 0
     sub(/^[ \t]*/, "", s)
     c = substr(s, 1, 1)
     if (c != "`" && c != "~") return ""
     for (k = 1; substr(s, k + 1, 1) == c; k++) ;
-    return k >= 3 ? substr(s, 1, k) : ""
+    if (k < 3) return ""
+    bare = (substr(s, k + 1) ~ /^[ \t]*$/)
+    return substr(s, 1, k)
   }
   { sub(/\r$/, ""); r = fence($0) }
-  f { if (r != "" && substr(r, 1, 1) == fc && length(r) >= fl) f = 0; next }
+  f { if (r != "" && bare && substr(r, 1, 1) == fc && length(r) >= fl) f = 0; next }
   r != "" { f = 1; fc = substr(r, 1, 1); fl = length(r); next }
   /^##?[ \t]/ { v = ($0 ~ /^##[ \t]+VCS[ \t]*$/); next }
   v && /^[ \t]*\|[ \t]*Default branch[ \t]*\|/ {

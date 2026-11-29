@@ -87,6 +87,8 @@ printf '## VCS\n\n~~~\n```\n~~~\n\n| Default branch | `trunk` |\n' > "${C}/AGENT
 check "a backtick line does not close a tilde fence" "$(reader "$C")" "trunk"
 printf '## VCS\n\n````\n```\n## Example\n```\n````\n\n| Default branch | `trunk` |\n' > "${C}/AGENTS.md"
 check "a fence closes only with a run of its marker as long as the one it opened with" "$(reader "$C")" "trunk"
+printf '## VCS\n\n```\n```bash\n| Default branch | `trunk` |\n```\n\n| Default branch | `main` |\n' > "${C}/AGENTS.md"
+check "a marker run followed by an info string does not close a fence" "$(reader "$C")" "main"
 printf '# Profile\n' > "${C}/AGENTS.md"
 check "no row names none" "$(reader "$C")" ""
 rm "${C}/AGENTS.md"
@@ -318,6 +320,9 @@ git -C "$UP" remote add fork "${W}/b.git"
 OUT=$("${UP}/scripts/ref-current.sh" "$UP" "$SIDE"); RC=$?
 check "  several remotes, none of them origin: refused" "$RC" "2"
 has   "  naming the fetch with a placeholder for the remote" "$OUT" "git fetch <remote> ${SIDE}"
+OUT=$("${UP}/scripts/check-release.sh" "$SIDE" 2>&1); RC=$?
+check "the gate, several remotes, none of them origin: cannot run" "$RC" "2"
+has   "  naming the fetch with a placeholder for the remote" "$OUT" "git fetch <remote> ${SIDE}"
 g "$C" fetch -q origin "$SIDE" 2>/dev/null
 run "$SIDE"
 check "  after the named fetch, a verdict" "$RC" "0"
@@ -423,12 +428,19 @@ git clone -q --filter=blob:none -b trunk "file://${W}/b.git" "$P" 2>/dev/null
 TIPID=$(git -C "$P" rev-parse origin/main)
 BLOB=$(git -C "$P" rev-parse "${TIPID}:.claude-plugin/plugin.json")
 printf 'nine\n' > "${P}/skills/a.md"
+PU="${W}/pu"
+git clone -q --filter=blob:none -b trunk "file://${W}/b.git" "$PU" 2>/dev/null
+git -C "$PU" remote rename origin upstream
+printf 'nine\n' > "${PU}/skills/a.md"
 mv "${W}/b.git" "${W}/b.away"
 OUT=$("${P}/scripts/check-release.sh" "$TIPID" 2>&1); RC=$?
 check "a base whose manifest the clone cannot fetch cannot run" "$RC" "2"
 has   "  naming the missing object" "$OUT" "$BLOB"
 has   "  and the fetch that brings it" "$OUT" "git fetch --refetch --no-filter origin ${TIPID}"
 hasnt "  never a first release" "$OUT" "first release"
+OUT=$("${PU}/scripts/check-release.sh" "$TIPID" 2>&1); RC=$?
+check "  its only remote upstream: cannot run" "$RC" "2"
+has   "  naming the fetch from upstream" "$OUT" "git fetch --refetch --no-filter upstream ${TIPID}"
 mv "${W}/b.away" "${W}/b.git"
 git -C "$P" fetch -q --refetch --no-filter origin "$TIPID" 2>/dev/null
 OUT=$("${P}/scripts/check-release.sh" "$TIPID" 2>&1); RC=$?
