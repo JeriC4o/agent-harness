@@ -16,9 +16,10 @@ HERE=$(cd -- "$(dirname -- "$0")" && pwd)
 LIST="${HERE}/plan-archive.sh"
 REPO=$(cd -- "${HERE}/.." && pwd)
 
-PASS=0; FAIL=0
+PASS=0; FAIL=0; CANNOT=0
 ok()   { PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 bad()  { FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$1"; }
+cannot() { CANNOT=$((CANNOT+1)); printf '  COULD NOT RUN %s\n' "$1"; }
 check(){ if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (want [$3], got [$2])"; fi; }
 has()  { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1 -- expected [$3] in [$2]" ;; esac; }
 hasnt(){ case "$2" in *"$3"*) bad "$1 -- did not expect [$3]" ;; *) ok "$1" ;; esac; }
@@ -365,7 +366,7 @@ if [ "$(id -u)" -ne 0 ]; then
   has   "  named in the trailer" "$OUT" "unlisted ${A}/2026-09-01-locked.spec.md: it cannot be read"
   chmod 644 "${A}/2026-09-01-locked.spec.md"
 else
-  bad "the unreadable-document leg cannot run as root, and a skipped leg is not a pass"
+  cannot "the unreadable-document leg cannot run as root, and a skipped leg is not a pass"
 fi
 
 printf '\n== the framing cannot be forged by the content it frames ==\n'
@@ -424,5 +425,6 @@ stems=$(for f in "${REPO}"/ai-docs/plans/done/*.spec.md "${REPO}"/ai-docs/plans/
           b=${f##*/}; b=${b%.spec.md}; printf '%s\n' "${b%.design.md}"; done | sort -u | awk 'END { print NR }')
 has   "  every plan in it, counted independently" "$OUT" "plans=${stems} "
 
-printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
-[ "$FAIL" -eq 0 ]
+printf '\n%d passed, %d failed, %d could not run\n' "$PASS" "$FAIL" "$CANNOT"
+[ "$FAIL" -eq 0 ] || exit 1
+[ "$CANNOT" -eq 0 ] || exit 2

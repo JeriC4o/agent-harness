@@ -220,9 +220,9 @@ directions, for suites and for every structural check that section spells as a s
 script-backed gate can be neither documented-and-unwired nor wired-and-undocumented. The four members
 backed by a shell function rather than a script (the manifest parse, the syntax gate, the untracked-file
 check and the inventory itself) are outside that comparison: deleting their items from the check list is
-silent, and the pinned member table in the suite is what covers them. The three delivery gates stay separate: they run once before a PR, need the
-`claude` CLI, and exit 2 when they cannot run, so merging them in would give the runner's rc 2 two
-meanings.
+silent, and the pinned member table in the suite is what covers them. The three delivery gates stay separate: they run once before a PR and need the
+`claude` CLI. A member exiting 2 counts as could-not-run, apart from failures, and the run exits 1 on any
+failure, else 2 on any could-not-run, else 0.
 
 ---
 

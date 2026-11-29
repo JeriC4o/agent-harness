@@ -26,8 +26,9 @@ This repo ships instruction files and shell scripts; it has no compiler.
 instruction files.
 
 **`bash scripts/run-checks.sh` runs every one of them in a single call**, reporting a verdict per member
-and exiting 0 only when all passed (1 on any failure or list drift, 2 when it could not run — which is
-not a pass). Prefer it: the no-masking rule forbids piping a gate, so running the list by hand costs one
+and exiting 0 only when all passed (1 on any failure or list drift; otherwise 2 when a member exited 2 or
+the runner itself could not run — which is not a pass), counting a member that could not run apart from
+one that failed. Prefer it: the no-masking rule forbids piping a gate, so running the list by hand costs one
 bare tool call per member, and at the context a review round actually reaches, the re-read term alone is
 roughly $0.20 a call. A checked-in script is where that rule explicitly permits the chain. The
 enumeration below stays, for two reasons: it carries the rationale for each check's exact spelling, and
@@ -218,6 +219,7 @@ at that heading.
 | `README.md` | `readme-update` |
 | `docs/plan-invariants.md`, any instruction file on the surfaces it examines, `hooks/lib/plan-invariants-guard.sh` | `plan-invariants` |
 | `AGENTS.md` § Build & Test, or a `test-*.sh` added or removed | `gate-inventory`, `scripts/test-run-checks.sh` |
+| `hooks/lib/test-ledger-write.sh`, `hooks/lib/test-loop-agent-mark.sh`, `hooks/lib/test-loop-index.sh`, `hooks/lib/test-loop-verdict.sh`, `scripts/test-plan-archive.sh`, `scripts/test-hook-behaviour.sh` — the suites it runs where a leg cannot run | `scripts/test-run-checks.sh` |
 | `hooks/lib/loop-*`, `scripts/bin-of.jq`, `ai-docs/fixtures/loop-corpus/` | `scripts/test-loop-grid.sh`, `scripts/test-loop-corpus.sh` |
 | `scripts/tree-digest.sh` | `scripts/test-checklist-ledger.sh`, `hooks/lib/test-gate-record.sh` |
 | `scripts/plan-freeze.sh` | `scripts/test-checklist-ledger.sh` |

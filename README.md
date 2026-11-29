@@ -408,7 +408,8 @@ claude --plugin-dir /Users/jc/projects/agent-harness
 ```
 
 There is no build. `bash scripts/run-checks.sh` runs the whole pre-commit check list in one call and
-reports a verdict per member; it derives the suite list from the tree and cross-checks it against the
+reports a verdict per member, counting a member that could not run apart from one that failed, and ends
+with findings over could-not-run over clean (exit 1, 2, 0); it derives the suite list from the tree and cross-checks it against the
 list `AGENTS.md` names — in both directions, for the test suites and for every structural check that
 section spells as a script invocation — so a script-backed gate can be neither documented and never
 wired in, nor wired in and never documented. The

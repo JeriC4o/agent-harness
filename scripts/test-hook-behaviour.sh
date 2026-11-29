@@ -46,9 +46,10 @@ set -uo pipefail
 HERE=$(cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(cd -- "${HERE}/.." && pwd -P)
 HOOKS="${ROOT}/hooks/hooks.json"
-PASS=0; FAIL=0
+PASS=0; FAIL=0; CANNOT=0
 ok()  { PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 bad() { FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$1"; }
+cannot() { CANNOT=$((CANNOT+1)); printf '  COULD NOT RUN %s\n' "$1"; }
 check(){ if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (want [$3], got [$2])"; fi; }
 
 WORK=$(mktemp -d); trap 'chmod -R u+rwX "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT INT TERM
@@ -609,7 +610,7 @@ fired && bad "(a) the un-normalised matcher already fired, so normalisation is n
 
 [ "$PROJ" != "$PROJ_PHYS" ] \
   && ok "AC11b precondition: /tmp diverges from its physical spelling (${PROJ} vs ${PROJ_PHYS})" \
-  || bad "AC11b precondition: /tmp does not diverge on this machine -- case (b) cannot be measured here, and this is a SKIP, not a pass"
+  || cannot "AC11b precondition: /tmp does not diverge on this machine, so case (b) cannot be measured here"
 if [ "$PROJ" != "$PROJ_PHYS" ]; then
   fire_prop "$PROP" "$PROJ" "${PROJ_PHYS}/AGENTS.md" "$PROJ_PHYS"
   fired && ok "(b) a /tmp anchor against a /private/tmp path FIRES after normalisation" || bad "(b) realpath divergence is silent"
@@ -794,14 +795,14 @@ if [ -n "$live_root" ]; then
     case "$r" in $GLOB) ;; *) miss="${miss} ${r}" ;; esac
   done
   if [ "$nroots" = 0 ]; then
-    bad "no cached harness root to check the allowance against -- not a pass"
+    cannot "AC7: no cached harness root to check the allowance against"
   elif [ -n "$miss" ]; then
     bad "the allowance misses installed roots:${miss}"
   else
     ok "the allowance matches ALL ${nroots} cached harness roots"
   fi
 else
-  bad "AC7's installed-root leg could not run: no readable harness under ~/.claude/plugins/cache -- not a pass"
+  cannot "AC7's installed-root leg: no readable harness under ~/.claude/plugins/cache"
 fi
 
 # The marketplace segment is deliberately a name no marketplace here uses, so a
@@ -1450,5 +1451,6 @@ dc_silent "an unfilled template placeholder is not a declaration" \
 dc_silent "a command that is not a content search is silent whatever it names" \
   "$PROJ" "cat svc.deployed.conf"
 
-printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
-[ "$FAIL" -eq 0 ]
+printf '\n%s passed, %s failed, %s could not run\n' "$PASS" "$FAIL" "$CANNOT"
+[ "$FAIL" -eq 0 ] || exit 1
+[ "$CANNOT" -eq 0 ] || exit 2

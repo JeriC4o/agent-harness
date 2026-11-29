@@ -28,7 +28,8 @@
 # real list takes ~290 s (one suite is ~240 s of it), and THIS FILE is itself a
 # member of the real list, so executing the real list from inside it recurses.
 # Only --list, which derives and checks but executes nothing, is ever pointed at
-# the real root.
+# the real root. The suites section runs this repository's suites that detect
+# their own could-not-run, each by itself and never the list, so nothing recurses.
 
 set -uo pipefail
 HERE=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -175,6 +176,32 @@ run "$FAKE"
 check "the references gate failing -> rc 1" "$RC" "1"
 has "  it is named"                  "$OUT" "FAIL references"
 has "  and later members still ran"  "$OUT" "ok   propagation-patterns"
+
+printf '\n== a member that could not run is counted apart from failures ==\n'
+make_tree "$FAKE"
+printf '#!/usr/bin/env bash\nexit 2\n' > "$FAKE/scripts/test-alpha.sh"
+run "$FAKE"
+check "a suite exiting 2, nothing failing -> rc 2" "$RC" "2"
+has   "  it is named as could not run" "$OUT" "COULD NOT RUN scripts/test-alpha.sh"
+hasnt "  and not as a failure" "$OUT" "FAIL scripts/test-alpha.sh"
+has   "  the summary counts it apart" "$OUT" "0 failed, 1 could not run"
+has   "  and later members still ran" "$OUT" "ok   hooks/lib/test-beta.sh"
+make_tree "$FAKE"
+printf '#!/usr/bin/env bash\nexit 2\n' > "$FAKE/scripts/check-references.sh"
+run "$FAKE"
+check "a structural member exiting 2 -> rc 2" "$RC" "2"
+has   "  it is named as could not run" "$OUT" "COULD NOT RUN references"
+make_tree "$FAKE"
+printf '#!/usr/bin/env bash\nexit 2\n' > "$FAKE/scripts/test-alpha.sh"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$FAKE/hooks/lib/test-beta.sh"
+run "$FAKE"
+check "one member failing and one that could not run -> rc 1, findings first" "$RC" "1"
+has   "  the summary counts both" "$OUT" "1 failed, 1 could not run"
+has   "  the failure is named" "$OUT" "FAIL hooks/lib/test-beta.sh"
+has   "  and so is the one that could not run" "$OUT" "COULD NOT RUN scripts/test-alpha.sh"
+make_tree "$FAKE"
+run "$FAKE"
+has   "a clean run prints the count too" "$OUT" "0 failed, 0 could not run"
 
 printf '\n== drift between the tree and the documented list ==\n'
 # The inventory member is the one check here that no link check, syntax check or
@@ -542,6 +569,35 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$FAKE/scripts/test-delta.sh"
 list=$(bash "$RUNNER" --root "$FAKE" --list 2>&1); list_rc=$?
 check "--list reddens on an UNTRACKED suite" "$list_rc" "1"
 has "  and names it"                 "$list" "scripts/test-delta.sh"
+
+printf '\n== a suite that detects its own could-not-run exits 2, not 1 ==\n'
+# Each runs as itself where one of its legs cannot run and nothing else is wrong:
+# on a root host, stood in for by a chmod that takes no access away and an id
+# that answers 0, as root's own access checks would; with no installed harness
+# under the home directory; with /tmp read in its physical spelling.
+AS_ROOT="$T/as-root"; mkdir -p "$AS_ROOT"
+printf '#!/bin/sh\ncase $1 in 000|444|500) exit 0 ;; esac\nexec %s "$@"\n' "$(command -v chmod)" > "$AS_ROOT/chmod"
+printf '#!/bin/sh\n[ "$*" = -u ] && { echo 0; exit 0; }\nexec %s "$@"\n' "$(command -v id)" > "$AS_ROOT/id"
+chmod +x "$AS_ROOT/chmod" "$AS_ROOT/id"
+as_root() { # <suite>
+  OUT=$(PATH="$AS_ROOT:$PATH" bash "$ROOT/$1" 2>&1); RC=$?
+  check "$1, as root: rc 2" "$RC" "2"
+  has   "  with no leg failing" "$OUT" ", 0 failed, "
+}
+as_root hooks/lib/test-ledger-write.sh
+as_root hooks/lib/test-loop-agent-mark.sh
+as_root hooks/lib/test-loop-index.sh
+as_root hooks/lib/test-loop-verdict.sh
+as_root scripts/test-plan-archive.sh
+PHYS="$T/tmp-physical"; mkdir -p "$PHYS" "$T/home"
+printf '#!/usr/bin/env bash\np=$(cd /tmp && pwd -P); a=()\nfor x in "$@"; do case $x in /tmp/*) x="${p}/${x#/tmp/}" ;; esac; a+=("$x"); done\nexec %s "${a[@]}"\n' \
+  "$(command -v mktemp)" > "$PHYS/mktemp"
+chmod +x "$PHYS/mktemp"
+OUT=$(HOME="$T/home" PATH="$PHYS:$PATH" bash "$ROOT/scripts/test-hook-behaviour.sh" 2>&1); RC=$?
+check "scripts/test-hook-behaviour.sh, no installed harness, /tmp physical: rc 2" "$RC" "2"
+has   "  with no leg failing" "$OUT" ", 0 failed, "
+has   "  the installed-root leg could not run" "$OUT" "COULD NOT RUN AC7"
+has   "  and neither could the /tmp leg" "$OUT" "COULD NOT RUN AC11b"
 
 printf '\n== this repository agrees with its own documented list ==\n'
 # The real-root leg. --list executes nothing, so this costs nothing and is safe
