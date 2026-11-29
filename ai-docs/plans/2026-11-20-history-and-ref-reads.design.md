@@ -49,8 +49,8 @@ clone cannot fetch presupposes that git tried.
   status, and a read failing on an object the clone lacks names that object and the fetch that brings it,
   which in a partial clone is `git fetch --refetch --no-filter <remote> <branch>` from a remote-tracking
   base's own remote and `git fetch --refetch --no-filter <remote> <id>` for any other base, from origin
-  when present, else the only remote; with several remotes and none origin, or none, that read names no
-  fetch. The manifest's presence at the base
+  when present, else the only remote, `<remote>` left as a placeholder when there are several and none is
+  origin; with no remote, that read names no fetch. The manifest's presence at the base
   is decided by listing the base's tree, so only a genuinely absent manifest reads as a first release. The
   version must be strictly above the tip's, each field compared as a number. The helper that confirms a
   base is current refuses an absent commit given as is.
@@ -65,7 +65,8 @@ clone cannot fetch presupposes that git tried.
   failing, ends as could-not-run.
 - **Gate record.** A background launch is recorded with its verdict unknown and matched by nothing; every
   unknown verdict's notice says so. A `cd` it cannot resolve, or a check script outside both the repository
-  and the plugin, gives the row unknown files. Contradiction compares the whole argument list. A command
+  and the plugin that a shell runs, gives the row unknown files; executed directly, such a script records
+  nothing, as a system binary does. Contradiction compares the whole argument list. A command
   that only reads a check script records no run, a shell started only to parse it included.
 - **Smaller.** The Learning Log fold stops, naming the fetch, when the default branch's remote-tracking ref is
   absent, the branch chosen as the guard chooses it; a branch counts as pushed from its configured upstream
