@@ -432,6 +432,11 @@ PU="${W}/pu"
 git clone -q --filter=blob:none -b trunk "file://${W}/b.git" "$PU" 2>/dev/null
 git -C "$PU" remote rename origin upstream
 printf 'nine\n' > "${PU}/skills/a.md"
+PS="${W}/ps"
+git clone -q --filter=blob:none -b trunk "file://${W}/b.git" "$PS" 2>/dev/null
+git -C "$PS" remote rename origin upstream
+git -C "$PS" remote add fork "file://${W}/b.git"
+printf 'nine\n' > "${PS}/skills/a.md"
 mv "${W}/b.git" "${W}/b.away"
 OUT=$("${P}/scripts/check-release.sh" "$TIPID" 2>&1); RC=$?
 check "a base whose manifest the clone cannot fetch cannot run" "$RC" "2"
@@ -441,6 +446,9 @@ hasnt "  never a first release" "$OUT" "first release"
 OUT=$("${PU}/scripts/check-release.sh" "$TIPID" 2>&1); RC=$?
 check "  its only remote upstream: cannot run" "$RC" "2"
 has   "  naming the fetch from upstream" "$OUT" "git fetch --refetch --no-filter upstream ${TIPID}"
+OUT=$("${PS}/scripts/check-release.sh" "$TIPID" 2>&1); RC=$?
+check "  several remotes, none of them origin: cannot run" "$RC" "2"
+has   "  naming the fetch with a placeholder for the remote" "$OUT" "git fetch --refetch --no-filter <remote> ${TIPID}"
 mv "${W}/b.away" "${W}/b.git"
 git -C "$P" fetch -q --refetch --no-filter origin "$TIPID" 2>/dev/null
 OUT=$("${P}/scripts/check-release.sh" "$TIPID" 2>&1); RC=$?

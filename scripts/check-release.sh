@@ -111,18 +111,19 @@ st=$?
   printf 'check-release: %s\n' "${why:-ref-current.sh returned status ${st} and no reason, so base ${BASE} cannot be shown current}" >&2
   exit 2; }
 
-# The remedy's remote is the base's own, else the one the helper names for a
-# fetch by id; with several remotes and none of them origin, no fetch is named.
+promisor() { [ "$(git config --bool --get "remote.$1.promisor" 2>/dev/null)" = true ]; }
+
 failed() {
-  local err from=$REMOTE
+  local err from=$REMOTE part='' r
   err=$(awk 'NF { l = $0 } END { print l }' "$T/err")
   [ -n "$from" ] || from=$("${HERE}/ref-current.sh" --id-remote "$ROOT") || from=
   case $from in
-    ''|'<remote>') ;;
-    *) if [ "$(git config --bool --get "remote.${from}.promisor" 2>/dev/null)" = true ]; then
-         cannot "cannot read $1: ${err:-git gave no reason}; this partial clone lacks an object it needs -- run: git fetch --refetch --no-filter ${from} ${BRANCH:-$BASE_ID}"
-       fi ;;
+    '') ;;
+    '<remote>') for r in $(git remote 2>/dev/null); do promisor "$r" && part=1; done ;;
+    *) promisor "$from" && part=1 ;;
   esac
+  [ -n "$part" ] \
+    && cannot "cannot read $1: ${err:-git gave no reason}; this partial clone lacks an object it needs -- run: git fetch --refetch --no-filter ${from} ${BRANCH:-$BASE_ID}"
   cannot "cannot read $1: ${err:-git gave no reason}"
 }
 
