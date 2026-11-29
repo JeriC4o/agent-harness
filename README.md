@@ -389,6 +389,13 @@ old installed copy in place.
 `rules/`, `hooks/`, `docs/`, `scripts/`, `templates/`. A change confined to `README.md` or `ai-docs/`
 (this repo's own profile) does not ship to consumers and needs no bump.
 
+`scripts/check-release.sh` holds a branch to this. It reads what the branch changed from its fork point —
+the newest commit it shares with the default branch — to the working tree, so the default branch moving on
+never needs a rebase, and it requires the version to be above the one on the default branch's tip, each
+dot-separated field compared as a number. The default branch is the one `AGENTS.md` § VCS names. A shallow
+clone, a base the clone lacks, and a remote whose record of its default branch names another branch are
+each a could-not-run naming the command that cures it, never a pass.
+
 Consumers update with the procedure in [§ Update](README.md#update): `claude plugin update`, then a new session.
 
 ## Developing the harness itself
@@ -416,8 +423,8 @@ uses a name the glossary lists as replaced or retired — plus
 three
 delivery gates:
 `scripts/test-install-smoke.sh` installs the working tree into a throwaway config and requires the plugin
-to actually load, `scripts/check-release.sh` refuses a branch that changed shipped content without a
-version bump, and `scripts/test-upgrade-smoke.sh` runs this README's own update commands against a
+to actually load, `scripts/check-release.sh` refuses a branch that changed shipped content without
+raising the version above the default branch's, and `scripts/test-upgrade-smoke.sh` runs this README's own update commands against a
 lowered install and requires the installed copy to move. See [`AGENTS.md` § Build & Test](AGENTS.md#build--test).
 
 Inside a work loop the runner takes `--only <member>[,<member>…]`, naming members as `--list` prints them:

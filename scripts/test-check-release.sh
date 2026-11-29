@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
 #
-# Tests for check-release.sh.
-#
-# Run: bash scripts/test-check-release.sh
-#
 # check-release.sh takes its root from its own location, so each fixture is a
-# repository carrying its own copy of the gate and of ref-current.sh under
-# scripts/, invoked by path so the execute bit is exercised as shipped. A bare
-# repository stands in for the remote, so no leg touches the network.
+# repository carrying its own copy of the gate, its two helpers, the profile
+# reader and a profile, invoked by path so the execute bit is exercised as
+# shipped. A bare repository stands in for the remote, so no leg touches the
+# network; the clones that must not share its objects are made over file://.
 
 set -uo pipefail
 
@@ -30,20 +27,52 @@ D="${W}/d"
 g() { git -C "$1" -c user.email=t@t -c user.name=t "${@:2}"; }
 run() { OUT=$("${C}/scripts/check-release.sh" "$@" 2>&1); RC=$?; }
 version() { printf '{ "name": "x", "version": "%s" }\n' "$2" > "$1/.claude-plugin/plugin.json"; }
-snap() { git -C "$C" for-each-ref; (cd "${C}/.git" && find . | sort); }
-reset_c() { g "$C" checkout -q -- .; g "$C" clean -qfd; }
+profile() { printf '| Setting | Value |\n|---|---|\n| Default branch | %s |\n' "$2" > "$1/AGENTS.md"; }
+snap() { git -C "${1:-$C}" for-each-ref; (cd "${1:-$C}/.git" && find . | sort); }
+reset_c() { g "$C" reset -q; g "$C" checkout -q -- .; g "$C" clean -qfd; }
+tip_with() {
+  local blob tree
+  blob=$(printf '%s\n' "$1" | git -C "$C" hash-object -w --stdin)
+  GIT_INDEX_FILE="${W}/idx" git -C "$C" read-tree HEAD
+  GIT_INDEX_FILE="${W}/idx" git -C "$C" update-index --cacheinfo "100644,${blob},.claude-plugin/plugin.json"
+  tree=$(GIT_INDEX_FILE="${W}/idx" git -C "$C" write-tree)
+  g "$C" commit-tree -p HEAD -m tip "$tree"
+}
+at_version() { tip_with "{ \"name\": \"x\", \"version\": \"$1\" }"; }
 
 git init -q --bare -b main "${W}/b.git"
+git -C "${W}/b.git" config uploadpack.allowFilter true
 git init -q -b main "$C"
-mkdir -p "${C}/scripts" "${C}/skills" "${C}/.claude-plugin"
-cp "${HERE}/check-release.sh" "${HERE}/ref-current.sh" "${C}/scripts/"
+mkdir -p "${C}/scripts" "${C}/skills" "${C}/.claude-plugin" "${C}/hooks/lib"
+cp "${HERE}/check-release.sh" "${HERE}/ref-current.sh" "${HERE}/full-history.sh" "${C}/scripts/"
+cp "${HERE}/../hooks/lib/default-branch.sh" "${C}/hooks/lib/"
 chmod +x "${C}/scripts/check-release.sh" "${C}/scripts/ref-current.sh"
 printf 'one\n' > "${C}/skills/a.md"
 version "$C" 1.0.0
+profile "$C" '`main`'
 g "$C" add -A; g "$C" commit -qm base
 g "$C" remote add origin "${W}/b.git"
 g "$C" push -q -u origin main 2>/dev/null
 git clone -q "${W}/b.git" "$D" 2>/dev/null
+
+printf '\n== the profile reader ==\n'
+reader() { bash "${C}/hooks/lib/default-branch.sh" "$1" 2>&1; }
+check "the Default branch row's first backticked span" "$(reader "$C")" "main"
+check "  read from a folder inside the project" "$(reader "${C}/skills")" "main"
+profile "$C" '`trunk` — the branch pull requests merge into'
+check "  with the explanation after it left out" "$(reader "$C")" "trunk"
+profile "$C" '`%DEFAULT_BRANCH%`'
+check "a placeholder names none" "$(reader "$C")" ""
+profile "$C" '`-x`'
+check "a value git would take for an option names none" "$(reader "$C")" ""
+printf '```\n| Default branch | `trunk` |\n```\n' > "${C}/AGENTS.md"
+check "a row inside a code fence names none" "$(reader "$C")" ""
+printf '# Profile\n' > "${C}/AGENTS.md"
+check "no row names none" "$(reader "$C")" ""
+rm "${C}/AGENTS.md"
+check "no profile names none" "$(reader "$C")" ""
+check "  nor does a folder outside any work tree" "$(reader "$W")" ""
+reset_c
 
 printf '\n== a current remote-tracking base: verdicts as before ==\n'
 run
@@ -100,6 +129,7 @@ check "a tracking base no configured remote maps is exit 2" "$RC" "2"
 has   "  names the ref" "$OUT" "zz/main"
 has   "  says no configured remote maps it" "$OUT" "no configured remote maps"
 has   "  remedy: configure the remote, or pass a commit id" "$OUT" "configure the remote, or pass a commit id"
+has   "  one this clone holds" "$OUT" "pass a commit id this clone holds"
 hasnt "  and names no fetch, there being no remote" "$OUT" "git fetch"
 git -C "$C" update-ref -d refs/remotes/zz/main
 
@@ -133,18 +163,215 @@ has   "  says so" "$OUT" "no longer has"
 has   "  and names the fetch" "$OUT" "git fetch origin"
 git -C "${W}/b.git" update-ref refs/heads/main "$SAVED"
 
-printf '\n== no argument: the base is the remote default branch, origin/main when unset ==\n'
+printf '\n== no argument: the profile'"'"'s default branch, else origin/HEAD'"'"'s, else main ==\n'
 g "$C" push -q origin main:trunk 2>/dev/null; g "$C" fetch -q origin 2>/dev/null
+git -C "$C" symbolic-ref --delete refs/remotes/origin/HEAD 2>/dev/null
+printf 'six\n' > "${C}/skills/a.md"; version "$C" 1.0.1
 run origin/main;  AT_MAIN=$OUT
 run origin/trunk; AT_TRUNK=$OUT
 if [ "$AT_MAIN" != "$AT_TRUNK" ]; then ok "control: the two bases give different verdicts"
 else bad "control: origin/main and origin/trunk give one verdict, so the cases below measure nothing"; fi
-git -C "$C" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
 run
-check "origin/HEAD at trunk: no argument reads origin/trunk" "$OUT" "$AT_TRUNK"
+check "profile at main, no origin/HEAD: no argument reads origin/main" "$OUT" "$AT_MAIN"
+git -C "$C" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
+profile "$C" '`trunk`'
+run
+check "profile and origin/HEAD at trunk: no argument reads origin/trunk" "$OUT" "$AT_TRUNK"
+profile "$C" '`%DEFAULT_BRANCH%`'
+run
+check "no profile default, origin/HEAD at trunk: origin/trunk" "$OUT" "$AT_TRUNK"
 git -C "$C" symbolic-ref --delete refs/remotes/origin/HEAD
 run
-check "no origin/HEAD: no argument reads origin/main" "$OUT" "$AT_MAIN"
+check "neither: origin/main" "$OUT" "$AT_MAIN"
+reset_c
+
+printf '\n== measured from the fork point ==\n'
+run origin/main
+check "nothing changed since the fork point: fine, however far the base moved" "$RC" "0"
+has   "  saying no shipped content changed" "$OUT" "no shipped content changed"
+hasnt "  never the base's own changes as the branch's" "$OUT" "OK."
+printf 'new\n' > "${C}/skills/new.md"; g "$C" add skills/new.md
+run origin/main
+check "a newly added tracked file before the first commit, version below the tip's: refused" "$RC" "1"
+has   "  naming the file" "$OUT" "skills/new.md"
+hasnt "  and not the base's own change" "$OUT" "skills/a.md"
+has   "  naming the tip's version" "$OUT" "1.0.1"
+has   "  and saying to raise above it" "$OUT" "raise its version above"
+version "$C" 1.0.1
+run origin/main
+check "  at the tip's version: refused" "$RC" "1"
+has   "  as unchanged" "$OUT" "still 1.0.1"
+version "$C" 1.0.2
+run origin/main
+check "  above it: fine" "$RC" "0"
+has   "  naming both versions" "$OUT" "1.0.1 -> 1.0.2"
+reset_c
+mkdir -p "${C}/notes"; g "$C" mv skills/a.md notes/a.md
+run origin/main
+check "a shipped file moved out of what ships, no raise: refused" "$RC" "1"
+has   "  naming the path it left" "$OUT" "skills/a.md"
+reset_c
+
+printf '\n== versions compare field by field, as numbers ==\n'
+printf 'seven\n' > "${C}/skills/a.md"
+TIP=$(at_version 1.0.10); version "$C" 1.0.9
+run "$TIP"
+check "1.0.9 against a tip at 1.0.10: refused, not ranked above it as text" "$RC" "1"
+TIP=$(at_version 1.0.1); version "$C" 1.0.01
+run "$TIP"
+check "1.0.01 against 1.0.1: the same number, refused" "$RC" "1"
+version "$C" 1.0.1.0
+run "$TIP"
+check "a missing field reads as zero: 1.0.1.0 against 1.0.1 is refused" "$RC" "1"
+version "$C" 1.1
+run "$TIP"
+check "  and 1.1 against 1.0.1 is fine" "$RC" "0"
+version "$C" 1.0.x
+run "$TIP"
+check "a field that is not a number cannot run" "$RC" "2"
+hasnt "  claiming no verdict" "$OUT" "OK."
+TIP=$(at_version 1.0.beta); version "$C" 1.0.2
+run "$TIP"
+check "  on the tip's side as well" "$RC" "2"
+reset_c
+
+printf '\n== no shared history ==\n'
+LONE=$(g "$C" commit-tree -m lone "$(git -C "$C" rev-parse 'HEAD^{tree}')")
+run "$LONE"
+check "a base sharing no history with the branch cannot run" "$RC" "2"
+has   "  naming the cause" "$OUT" "share no history"
+has   "  and saying no fetch cures it" "$OUT" "no fetch cures"
+hasnt "  never no bump needed" "$OUT" "no bump needed"
+
+printf '\n== a base the clone does not hold ==\n'
+printf 'side\n' > "${D}/skills/side.md"; g "$D" add skills/side.md; g "$D" commit -qm side
+g "$D" push -q origin HEAD:refs/heads/side 2>/dev/null
+SIDE=$(git -C "$D" rev-parse HEAD)
+BEFORE=$(snap)
+run "$SIDE"
+check "a full commit id the clone lacks cannot run" "$RC" "2"
+has   "  naming the commit and the fetch that brings it" "$OUT" "git fetch origin ${SIDE}"
+hasnt "  never no bump needed" "$OUT" "no bump needed"
+hasnt "  nor a first release" "$OUT" "first release"
+check "  and nothing was fetched" "$(snap)" "$BEFORE"
+OUT=$("${C}/scripts/ref-current.sh" "$C" "$SIDE"); RC=$?
+check "the currency helper refuses that commit too, instead of reading it as given" "$RC" "2"
+has   "  saying it is not in this clone" "$OUT" "not a commit in this clone"
+g "$C" fetch -q origin "$SIDE" 2>/dev/null
+run "$SIDE"
+check "  after the named fetch, a verdict" "$RC" "0"
+
+printf '\n== a read that fails is a cannot-run ==\n'
+FAKE=0123456789abcdef0123456789abcdef01234567
+printf 'eight\n' > "${C}/skills/a.md"; version "$C" 1.0.5
+PT=$(printf '100644 blob %s\tplugin.json\n' "$FAKE" | git -C "$C" mktree --missing)
+NOBLOB=$({ git -C "$C" ls-tree HEAD | awk '$4 != ".claude-plugin"'; printf '040000 tree %s\t.claude-plugin\n' "$PT"; } \
+  | git -C "$C" mktree --missing)
+NOBLOB=$(g "$C" commit-tree -p HEAD -m noblob "$NOBLOB")
+run "$NOBLOB"
+check "a manifest at the base that cannot be read cannot run" "$RC" "2"
+hasnt "  never a first release" "$OUT" "first release"
+has   "  naming it" "$OUT" ".claude-plugin/plugin.json"
+NOTREE=$(printf 'tree %s\nparent %s\nauthor t <t@t> 1700000000 +0000\ncommitter t <t@t> 1700000000 +0000\n\nnotree\n' \
+  "$FAKE" "$(git -C "$C" rev-parse HEAD)" | git -C "$C" hash-object -t commit -w --literally --stdin)
+run "$NOTREE"
+check "a base whose tree cannot be read cannot run" "$RC" "2"
+hasnt "  never no bump needed" "$OUT" "no bump needed"
+hasnt "  nor a first release" "$OUT" "first release"
+TIP=$(tip_with '{ "name": "x" }')
+run "$TIP"
+check "a manifest at the base with no version cannot run" "$RC" "2"
+hasnt "  never a first release" "$OUT" "first release"
+TIP=$(tip_with 'not json')
+run "$TIP"
+check "a manifest at the base that is not JSON cannot run" "$RC" "2"
+hasnt "  never a first release" "$OUT" "first release"
+FIRST=$(git -C "$C" ls-tree HEAD | awk '$4 != ".claude-plugin"' | git -C "$C" mktree)
+FIRST=$(g "$C" commit-tree -p HEAD -m first "$FIRST")
+run "$FIRST"
+check "a manifest genuinely absent at the base is a first release" "$RC" "0"
+has   "  said as such" "$OUT" "first release"
+C2="${W}/c2"
+cp -R "$C" "$C2"
+BROKEN=$(git -C "$C2" ls-tree HEAD \
+  | awk -v f="$FAKE" '$4 == "skills" { printf "%s %s %s\t%s\n", $1, $2, f, $4; next } { print }' \
+  | git -C "$C2" mktree --missing)
+BROKEN=$(g "$C2" commit-tree -m broken "$BROKEN")
+g "$C2" reset -q --soft "$BROKEN"
+OUT=$("${C2}/scripts/check-release.sh" "$BROKEN" 2>&1); RC=$?
+check "a change set that cannot be read cannot run" "$RC" "2"
+hasnt "  never no bump needed" "$OUT" "no bump needed"
+rm -rf "$C2"
+reset_c
+
+printf '\n== the profile and the remote'"'"'s record name different default branches ==\n'
+git -C "$C" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
+BEFORE=$(snap)
+run
+check "no argument: cannot run" "$RC" "2"
+has   "  naming the profile's branch" "$OUT" "names main"
+has   "  and the record's" "$OUT" "names trunk"
+has   "  with the command that points the record at the profile's branch" "$OUT" "git remote set-head origin main"
+hasnt "  needing no fetch while origin/main is here" "$OUT" "set-branches"
+run "$BASE_ID"
+check "an explicit base: cannot run all the same" "$RC" "2"
+check "  and nothing moved" "$(snap)" "$BEFORE"
+git -C "$C" remote set-head origin main >/dev/null 2>&1
+run "$BASE_ID"
+check "  after the named command, a verdict" "$RC" "0"
+
+printf '\n== a single-branch clone that lacks the default branch'"'"'s ref ==\n'
+E="${W}/e"
+git clone -q --single-branch -b trunk "file://${W}/b.git" "$E" 2>/dev/null
+git -C "$E" symbolic-ref --delete refs/remotes/origin/HEAD 2>/dev/null
+BEFORE=$(snap "$E")
+OUT=$("${E}/scripts/check-release.sh" 2>&1); RC=$?
+check "no argument: cannot run" "$RC" "2"
+has   "  naming the missing base" "$OUT" "origin/main"
+has   "  and the fetch that actually brings it" "$OUT" "git remote set-branches --add origin main && git fetch origin main"
+check "  and nothing was fetched" "$(snap "$E")" "$BEFORE"
+git -C "$E" remote set-branches --add origin main
+git -C "$E" fetch -q origin main 2>/dev/null
+OUT=$("${E}/scripts/check-release.sh" 2>&1); RC=$?
+check "  after the named remedy, a verdict" "$RC" "0"
+E2="${W}/e2"
+git clone -q --single-branch -b trunk "file://${W}/b.git" "$E2" 2>/dev/null
+git -C "$E2" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
+OUT=$("${E2}/scripts/check-release.sh" "$BASE_ID" 2>&1); RC=$?
+check "the record at trunk and the profile's main absent: cannot run" "$RC" "2"
+has   "  fetching the profile's branch before pointing the record at it" "$OUT" \
+  "git remote set-branches --add origin main && git fetch origin main && git remote set-head origin main"
+git -C "$E2" remote set-branches --add origin main
+git -C "$E2" fetch -q origin main 2>/dev/null
+git -C "$E2" remote set-head origin main >/dev/null 2>&1
+OUT=$("${E2}/scripts/check-release.sh" "$BASE_ID" 2>&1); RC=$?
+check "  after the named remedy, a verdict" "$RC" "0"
+
+printf '\n== a shallow clone ==\n'
+SH="${W}/sh"
+git clone -q --depth 1 "file://${W}/b.git" "$SH" 2>/dev/null
+OUT=$("${SH}/scripts/check-release.sh" 2>&1); RC=$?
+check "cannot run" "$RC" "2"
+has   "  saying the clone is shallow" "$OUT" "is a shallow clone"
+has   "  naming the fetch of full history" "$OUT" "git fetch --unshallow"
+hasnt "  never no bump needed" "$OUT" "no bump needed"
+
+printf '\n== a partial clone whose source is out of reach ==\n'
+P="${W}/p"
+git clone -q --filter=blob:none -b trunk "file://${W}/b.git" "$P" 2>/dev/null
+TIPID=$(git -C "$P" rev-parse origin/main)
+BLOB=$(git -C "$P" rev-parse "${TIPID}:.claude-plugin/plugin.json")
+printf 'nine\n' > "${P}/skills/a.md"
+mv "${W}/b.git" "${W}/b.away"
+OUT=$("${P}/scripts/check-release.sh" "$TIPID" 2>&1); RC=$?
+check "a base whose manifest the clone cannot fetch cannot run" "$RC" "2"
+has   "  naming the missing object" "$OUT" "$BLOB"
+has   "  and the fetch that brings it" "$OUT" "git fetch --refetch --no-filter origin ${TIPID}"
+hasnt "  never a first release" "$OUT" "first release"
+mv "${W}/b.away" "${W}/b.git"
+git -C "$P" fetch -q --refetch --no-filter origin "$TIPID" 2>/dev/null
+OUT=$("${P}/scripts/check-release.sh" "$TIPID" 2>&1); RC=$?
+check "  after the named fetch, a verdict" "$RC" "1"
 
 printf '\n== the helper is a dependency: its absence or failure is a cannot-run ==\n'
 run "$BASE_ID"

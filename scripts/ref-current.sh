@@ -14,7 +14,9 @@
 # the remote can say whether the copy is current, so a remote-tracking ref is
 # compared with the remote's advertised tip -- read-only, `ls-remote` writes no
 # ref, object or FETCH_HEAD. A commit id, a local branch and any expression git
-# reports no full name for are read as given with no remote contact.
+# reports no full name for are read as given with no remote contact, once shown
+# to name a commit this clone holds: git resolves a full commit id it has never
+# seen without complaint.
 #
 # The name carries no `check-` prefix on purpose: run-checks.sh derives every
 # tracked check-*.sh as a gate that must be a member or exempted, and this is
@@ -37,7 +39,10 @@ full=$(git -C "$dir" rev-parse --symbolic-full-name "$ref" 2>/dev/null) \
   || cannot "cannot classify ref ${ref}, so it cannot be shown current"
 case $full in
   refs/remotes/*) ;;
-  *) exit 0 ;;
+  *)
+    git -C "$dir" rev-parse --verify --quiet "${ref}^{commit}" >/dev/null \
+      || cannot "${ref} is not a commit in this clone, so it cannot be read as given -- fetch it, or pass a commit id this clone holds"
+    exit 0 ;;
 esac
 
 # Reverse-map the fetch refspecs rather than split the name at its first `/`:
@@ -79,7 +84,7 @@ EOF
   return 1
 }
 map || cannot "${ref} is a remote-tracking ref (${full}) that no configured remote maps, so there is no remote\
- to compare it with -- configure the remote, or pass a commit id"
+ to compare it with -- configure the remote, or pass a commit id this clone holds"
 
 # `ls-remote` patterns match on the TAIL, so `main` also returns
 # `refs/heads/x/main`; only the exact second field counts.

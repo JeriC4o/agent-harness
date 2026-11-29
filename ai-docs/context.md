@@ -160,7 +160,7 @@ acting as its own plugin marketplace. Consuming projects keep their own profile 
 | `agents/<name>.md` | The 10 subagents |
 | `rules/ast-index.md` | Code-search hierarchy, inherited verbatim by subagents |
 | `hooks/hooks.json` | **32** hook entries in 16 matcher groups, running **28** distinct commands — four are registered twice: three of them on two EVENTS each, and the plan-invariants guard on two MATCHERS of one event; six commands run the glossary loader and three the plain-words check — which is why "how many hooks" has three defensible answers and this row gives all three. Re-derive from the manifest with `jq` over `.hooks[][].hooks[]` (length, and the length of its unique `.command` set) rather than trusting this line; `hooks/lib/` holds the shared guard and the plugin-path resolver (`plugin-ref.sh`) |
-| `scripts/` | Plugin-level utilities shared by more than one skill (the promotion gate and sweep), the repository's own gates (`check-references.sh`, `check-release.sh`, `check-readme-update.sh`, `check-propagation-patterns.sh`, `check-plan-invariants.sh`, `check-plan-convergence.sh`, `check-method-purity.sh`, `check-instruction-size.sh`, `check-vocabulary.sh`, `test-install-smoke.sh`, `test-upgrade-smoke.sh`), `ref-current.sh` as the remote-currency helper `check-release.sh` calls, `run-checks.sh` as the single entry point for the pre-commit list, and the `test-*.sh` suites those and the skills' helpers are covered by |
+| `scripts/` | Plugin-level utilities shared by more than one skill (the promotion gate and sweep), the repository's own gates (`check-references.sh`, `check-release.sh`, `check-readme-update.sh`, `check-propagation-patterns.sh`, `check-plan-invariants.sh`, `check-plan-convergence.sh`, `check-method-purity.sh`, `check-instruction-size.sh`, `check-vocabulary.sh`, `test-install-smoke.sh`, `test-upgrade-smoke.sh`), `ref-current.sh` and `full-history.sh` as the remote-currency helper and the shallow refusal `check-release.sh` calls, `run-checks.sh` as the single entry point for the pre-commit list, and the `test-*.sh` suites those and the skills' helpers are covered by |
 | `docs/` | Method reference, incl. `agents-method.md` |
 | `templates/project/` | What a consuming project gets scaffolded with |
 | `ai-docs/` | This repo's own profile + plan/learning data |
@@ -238,8 +238,8 @@ meanings.
   `hooks/lib/plugin-ref.sh`: it emits the address only when that file is readable here and otherwise
   names the read access the plugin needs. A `case` pattern anchors on `CLAUDE_PROJECT_DIR`, never on the
   install — a pattern written against the install path can only fire on an edit the rules already deny.
-- **Bump `plugin.json` version in the same PR as any change to plugin-loaded content.** The install cache
-  is keyed by version; without a bump the fix reaches nobody, and `marketplace update` reports success
+- **Bump `plugin.json` version in the same PR as any change to plugin-loaded content**, above the default
+  branch tip's; `check-release.sh` measures the change from the fork point. The install cache is keyed by version; without a bump the fix reaches nobody, and `marketplace update` reports success
   while leaving the old installed copy in place. Content that ships: `skills/`, `agents/`, `rules/`, `hooks/`,
   `docs/`, `scripts/`, `templates/`.
 

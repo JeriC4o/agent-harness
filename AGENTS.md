@@ -161,13 +161,17 @@ walks an upgrade against a *pre-existing* install:
 6. `bash scripts/test-install-smoke.sh` — installs the working tree as a plugin in a throwaway
    `$CLAUDE_CONFIG_DIR` and requires `✔ enabled` plus a full component inventory. Catches "installs but
    refuses to load". Requires the `claude` CLI; **exits 2 when it cannot run, which is not a pass.**
-7. `bash scripts/check-release.sh` — refuses a branch that changed shipped content without bumping
-   `.claude-plugin/plugin.json`. Catches "merged but never delivered", which a sandbox install cannot see
-   by construction. Run it before opening a PR. When its base is a remote-tracking ref — the default, the remote's
-   default branch (`origin/main` here), is one — it **needs the remote reachable**: a base that is not the remote's current tip
-   reads the default branch's own changes and bump as this branch's, so a stale or unreachable base
-   **exits 2 naming the fetch, which is not a pass.** A commit id or a local branch as the base is read as
-   given, with no remote contact.
+7. `bash scripts/check-release.sh` — refuses a branch that changed shipped content without raising
+   `.claude-plugin/plugin.json`'s version above the base tip's, each field compared as a number. Catches
+   "merged but never delivered", which a sandbox install cannot see by construction. Run it before opening
+   a PR. What changed is measured from the fork point — the newest commit the branch shares with the base —
+   to the working tree, so no rebase is needed. The default base is `origin/` and the `Default branch` row
+   of § VCS, else `origin/HEAD`'s branch, else `main`. When its base is a remote-tracking ref it **needs
+   the remote reachable**: a base that is not the remote's current tip reads the default branch's own
+   changes and bump as this branch's, so a stale or unreachable base **exits 2 naming the fetch, which is
+   not a pass** — as do a shallow clone, a base the clone lacks, a read that fails, and an `origin/HEAD`
+   naming another branch than that row, each naming what cures it. A commit id or a local branch as the
+   base is read as given, with no remote contact, once the clone is shown to hold it.
 8. `bash scripts/test-upgrade-smoke.sh` — extracts `README.md`'s own documented update commands and runs
    them against a deliberately lowered install, then requires the installed copy to have moved.
    Catches "the documented procedure reports success and upgrades nothing" — invisible to gate 6, which
@@ -218,6 +222,7 @@ at that heading.
 | `scripts/tree-digest.sh` | `scripts/test-checklist-ledger.sh`, `hooks/lib/test-gate-record.sh` |
 | `scripts/plan-freeze.sh` | `scripts/test-checklist-ledger.sh` |
 | `scripts/full-history.sh` | `scripts/test-plan-freeze.sh`, `scripts/test-checklist-ledger.sh`, `scripts/test-check-release.sh` |
+| `scripts/ref-current.sh`, `hooks/lib/default-branch.sh` | `scripts/test-check-release.sh` |
 | `scripts/check-plan-convergence-holding.py` | `scripts/test-check-plan-links.sh` |
 | `scripts/deliberate-absence.sh` | `scripts/test-check-plan-links.sh`, `scripts/test-check-plan-convergence.sh`, `scripts/test-plan-archive.sh` |
 | `docs/plan-invariants.md`, `ai-docs/plans/done/` | `scripts/test-plan-archive.sh` |
