@@ -10,7 +10,10 @@
 In the scripts and page steps this task changes, a read that cannot answer stops as a could-not-run,
 naming the command that cures it where one exists, instead of handing its caller an empty answer to read
 as a fact. No script fetches. The exceptions to this rule and to the shallow refusal below, the hooks'
-reads and the bugfix workflow's diff window, are in § Risks.
+reads and the bugfix workflow's diff window, are in § Risks. Git's own on-demand object fetch in a partial
+clone is not a script fetching, and stays on during the release check's reads: it is git reading an object
+the clone was told it may fetch, and the could-not-run the spec gives a branch whose contents a partial
+clone cannot fetch presupposes that git tried.
 
 **Two shared pieces.**
 
@@ -32,14 +35,25 @@ reads and the bugfix workflow's diff window, are in § Risks.
 **Each read.**
 
 - **Release check.** The change set runs from the fork point to the working tree, uncommitted work
-  included, so a branch that changed nothing shipped passes whatever the tip's version. A base sharing no
-  history with the branch is a could-not-run saying no fetch cures it. The base is confirmed present as a
-  commit before any use, every read keeps its status, and a read failing on an object the clone lacks
-  names that object and the fetch that brings it. The manifest's presence at the base is decided by
-  listing the base's tree, so only a genuinely absent manifest reads as a first release. The version must
-  be strictly above the tip's, each field compared as a number. A single-branch clone missing the default
-  branch's ref is told `git remote set-branches --add origin <default> && git fetch origin <default>`. The
-  helper that confirms a base is current refuses an absent commit given as is.
+  included, so a branch that changed nothing shipped passes whatever the tip's version. It is listed with
+  git's rename detection off, so a shipped file moved out of what ships counts by its old path as a
+  shipped change. A base sharing no history with the branch is a could-not-run saying no fetch cures it.
+  The base is confirmed present as a commit before any use, and an absent one names the fetch that brings
+  it: `git fetch <remote> <branch>` for a remote-tracking base the clone's fetch list covers, and for a
+  full commit id `git fetch <remote> <id>` from origin when the clone has it, else from its only remote,
+  with `<remote>` left as a placeholder when it has several and none is origin; a clone with no remote is
+  named no fetch and told to pass a branch or a commit id it holds. The release check takes the absent-id
+  line from the helper that confirms a base is current, so both say the same. A single-branch clone
+  missing the default branch's ref is told
+  `git remote set-branches --add origin <default> && git fetch origin <default>`. Every read keeps its
+  status, and a read failing on an object the clone lacks names that object and the fetch that brings it,
+  which in a partial clone is `git fetch --refetch --no-filter <remote> <branch>` from a remote-tracking
+  base's own remote and `git fetch --refetch --no-filter <remote> <id>` for any other base, from origin
+  when present, else the only remote; with several remotes and none origin, or none, that read names no
+  fetch. The manifest's presence at the base
+  is decided by listing the base's tree, so only a genuinely absent manifest reads as a first release. The
+  version must be strictly above the tip's, each field compared as a number. The helper that confirms a
+  base is current refuses an absent commit given as is.
 - **Freeze lookup.** Among the plan's freezes reachable from the head, it takes the one no other freeze of
   the plan descends from.
 - **Branch protection** guards the branch either the profile or the remote's record names; with neither, the
@@ -133,9 +147,13 @@ flowchart TD
 - `hooks/lib/default-branch.sh` — read by branch protection at every commit or push, to guard the profile's
   default beside the remote's record; read by the release check to derive its default base and to refuse
   when the remote's record names another branch; read by the diff-range guard to choose its base; read by
-  the Learning Log fold to choose the branch whose copies it compares against. It prints nothing for a
-  profile with no such row or a `%…%` value, which each caller reads as the profile naming none, and
-  `main` for a newly scaffolded profile, whose template row says `main`.
+  the Learning Log fold to choose the branch whose copies it compares against. It reads only the
+  `Default branch` row under the profile's `## VCS` heading, reading a CRLF profile as its LF twin and
+  skipping fences of backticks or tildes, a fence closing only on a line that is a bare run of its own
+  marker at least as long as the opening one, and prints nothing for a
+  profile with no such row, a `%…%` value, a value that is not a valid branch name, or one starting with
+  `-`, since every caller passes the name to git; each caller reads nothing as the profile naming none. It
+  prints `main` for a newly scaffolded profile, whose template row says `main`.
 
 ## Collisions
 
