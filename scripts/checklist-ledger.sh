@@ -40,6 +40,7 @@ done
 
 command -v git >/dev/null 2>&1 || cannot 'git is not installed'
 TOP=$(git rev-parse --show-toplevel 2>/dev/null) || cannot 'not inside a git working tree'
+why=$(bash "$HERE/full-history.sh" "$TOP" 2>&1) || cannot "${why:-${HERE}/full-history.sh failed and gave no reason}"
 [ -f "$FILE" ] && [ -r "$FILE" ] || cannot "cannot read ${FILE}"
 
 PLUGIN=${HERE%/*}

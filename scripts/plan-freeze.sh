@@ -10,6 +10,7 @@
 set -uo pipefail
 
 PROG=plan-freeze
+HERE=$(cd -- "$(dirname -- "$0")" && pwd)
 KEY=Plan-Freeze
 PLANS_DIR=ai-docs/plans
 
@@ -60,6 +61,7 @@ for doc in "$@"; do
   [ -z "$TOP" ] || [ "$t" = "$TOP" ] || cannot "${doc} is in another repository than the documents before it"
   TOP=$t
 done
+why=$(bash "$HERE/full-history.sh" "$TOP" 2>&1) || cannot "${why:-${HERE}/full-history.sh failed and gave no reason}"
 git -C "$TOP" rev-parse --verify -q HEAD >/dev/null || cannot 'the repository has no commit, so nothing can carry a freeze'
 
 T=$(mktemp -d) || cannot 'mktemp -d failed'
@@ -77,17 +79,30 @@ git -C "$TOP" log -i -F --grep="$KEY" \
 if grep -qF '%(trailers' "$T/log"; then
   cannot 'this git has no trailer placeholder filtered by key, so no freeze can be found'
 fi
-FREEZE=$(LC_ALL=C awk -v RS='\036' -v key="$KEY" -v want="$BASE" '
+LC_ALL=C awk -v RS='\036' -v key="$KEY" -v want="$BASE" '
   { n = split($0, L, "\n")
     for (i = 2; i <= n; i++) {
       p = index(L[i], ":")
       if (!p) continue
       k = substr(L[i], 1, p - 1); v = substr(L[i], p + 1)
       gsub(/^[ \t]+|[ \t]+$/, "", k); gsub(/^[ \t]+|[ \t]+$/, "", v)
-      if (tolower(k) == tolower(key) && v == want) { print L[1]; exit }
+      if (tolower(k) == tolower(key) && v == want) { print L[1]; next }
     }
-  }' "$T/log")
-[ -n "$FREEZE" ] || cannot "no commit reachable from HEAD carries the trailer ${KEY}: ${BASE}"
+  }' "$T/log" > "$T/freezes" || cannot 'awk failed reading the log'
+FREEZES=()
+while IFS= read -r c; do FREEZES+=("$c"); done < "$T/freezes"
+[ ${#FREEZES[@]} -gt 0 ] || cannot "no commit reachable from HEAD carries the trailer ${KEY}: ${BASE}"
+
+# The log's order is commit time, which a clock set back makes disagree with
+# ancestry, so the latest freeze is the one no other freeze descends from.
+git -C "$TOP" merge-base --independent "${FREEZES[@]}" > "$T/tips" 2> "$T/err" \
+  || cannot "git merge-base failed: $(head -n 1 "$T/err")"
+TIPS=$(awk '{ printf "%s%s", (NR > 1 ? " and " : ""), $0 }' "$T/tips")
+case $TIPS in
+  '') cannot 'git merge-base named none of the freezes' ;;
+  *' and '*) cannot "the freezes ${TIPS} of plan ${BASE} are reachable from HEAD and none of them descends from another, so none is the latest" ;;
+esac
+FREEZE=$TIPS
 
 # The plan moves into the archive after it is frozen, and that move must read as
 # no change, so the document's path at the freeze is not assumed to be today's:
