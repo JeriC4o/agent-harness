@@ -71,8 +71,9 @@ acting as its own plugin marketplace. Consuming projects keep their own profile 
   message ending in the trailer `Plan-Freeze: <spec-base>`. After it
   a divergence that keeps the approach is corrected in the design in place; one that breaks it ends in a
   new freeze.
-- **Identity.** The trailer's value, the spec base. The plan's freeze is the latest such commit reachable
-  from the branch head, so a rebase, which replays the trailer, keeps it.
+- **Identity.** The trailer's value, the spec base. The plan's freeze is the one such commit reachable
+  from the branch head that no other descends from, by ancestry and never by commit time, so a rebase,
+  which replays the trailer, keeps it; a shallow clone records and finds none.
 - **Code.** `scripts/plan-freeze.sh` — `find`, `show`, `diff`; exit `0` when computed, changed or
   unchanged, `2` when not, never `1`, since it judges nothing. `scripts/checklist-ledger.sh` hashes each
   `--frozen` document from `show`. Contract: `docs/workflow.md` § The plan freeze.
