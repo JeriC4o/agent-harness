@@ -82,22 +82,28 @@ maps() {
   return 1
 }
 
+[ -x "${HERE}/ref-current.sh" ] || {
+  printf 'check-release: %s/ref-current.sh is missing or not executable, so base %s cannot be shown current\n' \
+    "$HERE" "$BASE" >&2; exit 2; }
+
 if ! BASE_ID=$(git rev-parse --verify --quiet "${BASE}^{commit}"); then
   if [ -n "$REMOTE" ]; then
     maps "$REMOTE" "$BRANCH" && cannot "base ${BASE} is not in this clone -- run: git fetch ${REMOTE} ${BRANCH}"
     # A single-branch clone's fetch list names one branch, so a plain fetch never brings another.
     cannot "base ${BASE} is not in this clone, and its fetch list does not bring it -- run: git remote set-branches --add ${REMOTE} ${BRANCH} && git fetch ${REMOTE} ${BRANCH}"
   fi
+  # Only a full id can be fetched by id. The helper picks the remote to fetch it
+  # from, or names none, so the two never disagree about which remote that is.
   case $BASE in
     *[!0-9a-f]*) ;;
-    *) { [ ${#BASE} -eq 40 ] || [ ${#BASE} -eq 64 ]; } && cannot "commit ${BASE} is not in this clone -- run: git fetch origin ${BASE}" ;;
+    *) if [ ${#BASE} -eq 40 ] || [ ${#BASE} -eq 64 ]; then
+         why=$("${HERE}/ref-current.sh" "$ROOT" "$BASE")
+         [ -n "$why" ] && cannot "$why"
+       fi ;;
   esac
   cannot "base ${BASE} is not a commit in this clone -- pass a branch, or a commit id this clone holds"
 fi
 
-[ -x "${HERE}/ref-current.sh" ] || {
-  printf 'check-release: %s/ref-current.sh is missing or not executable, so base %s cannot be shown current\n' \
-    "$HERE" "$BASE" >&2; exit 2; }
 why=$("${HERE}/ref-current.sh" "$ROOT" "$BASE")
 st=$?
 # Never pass the helper's status through: a 1 here would read as a missing bump.

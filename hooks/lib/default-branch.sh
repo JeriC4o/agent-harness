@@ -10,10 +10,21 @@ set -u
 top=$(git -C "${1:-.}" rev-parse --show-toplevel 2>/dev/null) || exit 0
 [ -r "${top}/AGENTS.md" ] || exit 0
 # Only the row in the § VCS table counts: the section runs from its `## VCS`
-# heading to the next heading of level one or two.
+# heading to the next heading of level one or two outside a fence. A fence opens
+# on three or more backticks or tildes and closes only on a run of the same
+# character at least as long. A trailing CR is dropped first, so a CRLF profile
+# reads as its LF twin.
 name=$(LC_ALL=C awk '
-  /^[ \t]*```/ { f = !f; next }
-  f { next }
+  function fence(s,   c, k) {
+    sub(/^[ \t]*/, "", s)
+    c = substr(s, 1, 1)
+    if (c != "`" && c != "~") return ""
+    for (k = 1; substr(s, k + 1, 1) == c; k++) ;
+    return k >= 3 ? substr(s, 1, k) : ""
+  }
+  { sub(/\r$/, ""); r = fence($0) }
+  f { if (r != "" && substr(r, 1, 1) == fc && length(r) >= fl) f = 0; next }
+  r != "" { f = 1; fc = substr(r, 1, 1); fl = length(r); next }
   /^##?[ \t]/ { v = ($0 ~ /^##[ \t]+VCS[ \t]*$/); next }
   v && /^[ \t]*\|[ \t]*Default branch[ \t]*\|/ {
     s = $0

@@ -77,6 +77,16 @@ printf '## VCS\n\n### Branches\n\n| Default branch | `trunk` |\n' > "${C}/AGENTS
 check "a row under a subheading of § VCS is read" "$(reader "$C")" "trunk"
 printf '```\n## VCS\n```\n\n| Default branch | `trunk` |\n' > "${C}/AGENTS.md"
 check "a § VCS heading inside a code fence opens no section" "$(reader "$C")" ""
+printf '# Profile\r\n\r\n## VCS\r\n\r\n| Setting | Value |\r\n|---|---|\r\n| Default branch | `trunk` |\r\n' > "${C}/AGENTS.md"
+check "a profile with CRLF line ends reads as its LF twin" "$(reader "$C")" "trunk"
+printf '## VCS\n\n~~~\n## Example\n~~~\n\n| Default branch | `trunk` |\n' > "${C}/AGENTS.md"
+check "a heading inside a tilde fence in § VCS does not end it" "$(reader "$C")" "trunk"
+printf '## VCS\n\n~~~\n| Default branch | `trunk` |\n~~~\n' > "${C}/AGENTS.md"
+check "a row inside a tilde fence names none" "$(reader "$C")" ""
+printf '## VCS\n\n~~~\n```\n~~~\n\n| Default branch | `trunk` |\n' > "${C}/AGENTS.md"
+check "a backtick line does not close a tilde fence" "$(reader "$C")" "trunk"
+printf '## VCS\n\n````\n```\n## Example\n```\n````\n\n| Default branch | `trunk` |\n' > "${C}/AGENTS.md"
+check "a fence closes only with a run of its marker as long as the one it opened with" "$(reader "$C")" "trunk"
 printf '# Profile\n' > "${C}/AGENTS.md"
 check "no row names none" "$(reader "$C")" ""
 rm "${C}/AGENTS.md"
@@ -291,6 +301,23 @@ git init -q -b main "${W}/lone"; g "${W}/lone" commit -q --allow-empty -m lone
 OUT=$("${C}/scripts/ref-current.sh" "${W}/lone" "$SIDE"); RC=$?
 check "  in a clone with no remote: refused" "$RC" "2"
 hasnt "  naming no fetch, there being none to run" "$OUT" "git fetch"
+NR="${W}/nr"; cp -R "$C" "$NR"; git -C "$NR" remote remove origin
+OUT=$("${NR}/scripts/check-release.sh" "$SIDE" 2>&1); RC=$?
+check "the gate, a full commit id the clone lacks and no remote: cannot run" "$RC" "2"
+hasnt "  naming no fetch, there being no remote to fetch from" "$OUT" "git fetch"
+has   "  saying to pass a branch or a commit id the clone holds" "$OUT" "pass a branch, or a commit id this clone holds"
+UP="${W}/up"; cp -R "$C" "$UP"; git -C "$UP" remote rename origin upstream
+OUT=$("${UP}/scripts/check-release.sh" "$SIDE" 2>&1); RC=$?
+check "  its only remote upstream: cannot run" "$RC" "2"
+has   "  naming the fetch from upstream" "$OUT" "git fetch upstream ${SIDE}"
+hasnt "  never one from an origin the clone does not have" "$OUT" "git fetch origin"
+OUT=$("${UP}/scripts/ref-current.sh" "$UP" "$SIDE"); RC=$?
+check "the currency helper, its only remote upstream: refused" "$RC" "2"
+has   "  naming the fetch from that remote" "$OUT" "git fetch upstream ${SIDE}"
+git -C "$UP" remote add fork "${W}/b.git"
+OUT=$("${UP}/scripts/ref-current.sh" "$UP" "$SIDE"); RC=$?
+check "  several remotes, none of them origin: refused" "$RC" "2"
+has   "  naming the fetch with a placeholder for the remote" "$OUT" "git fetch <remote> ${SIDE}"
 g "$C" fetch -q origin "$SIDE" 2>/dev/null
 run "$SIDE"
 check "  after the named fetch, a verdict" "$RC" "0"
