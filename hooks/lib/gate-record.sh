@@ -69,10 +69,15 @@ segments() {
     BEGIN { RS = "\001" }
     function flush(nx) {
       if (seg ~ /^[ \t\n]*$/) { seg = ""; return }
+      cur = ""
       words(seg)
-      if (nw > 0) printf "%s\t%s\t%s\t%s\n", prev, nx, rawj, expj
+      if (nw > 0) printf "%s\t%s\t%s\t%s\t%s\n", prev, nx, rawj, expj, asg
+      asg = asg cur
       prev = nx; seg = ""
     }
+    # The names an earlier segment assigns: the shell holds its own value for them by
+    # the time a later segment runs, which this environment cannot know.
+    function assigned(w,   nm) { nm = w; sub(/=.*/, "", nm); cur = cur " " nm }
     function expand(t,   out, m, name, k) {
       out = ""
       while (match(t, /\$(\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)/)) {
@@ -103,10 +108,11 @@ segments() {
           if (!have && raw == "") continue
           ex = ex expand(chunk); chunk = ""
           if (skipnext) skipnext = 0
-          else if (nw == 0 && rawj == "" && raw ~ /^[A-Za-z_][A-Za-z0-9_]*=/) { }
+          else if (nw == 0 && rawj == "" && raw ~ /^[A-Za-z_][A-Za-z0-9_]*=/) assigned(raw)
           else if (raw ~ /^[0-9]*(>>?|<|&>>?|>&|<&)$/) skipnext = 1
           else if (raw ~ /^[0-9]*(>>?|<|&>>?|>&|<&)/) { }
           else {
+            if (rawj ~ /^export( |$)/ && raw ~ /^[A-Za-z_][A-Za-z0-9_]*=/) assigned(raw)
             gsub(/[\t\n]/, " ", ex); gsub(/[\t\n]/, " ", raw)
             rawj = rawj (nw ? " " : "") raw
             expj = expj (nw ? US : "") ex
@@ -119,7 +125,7 @@ segments() {
       }
     }
     {
-      s = $0; n = length(s); q = ""; depth = 0; bt = 0; seg = ""; prev = "^"
+      s = $0; n = length(s); q = ""; depth = 0; bt = 0; seg = ""; prev = "^"; asg = ""
       for (i = 1; i <= n; i++) {
         c = substr(s, i, 1)
         if (q == "\047") { seg = seg c; if (c == "\047") q = ""; continue }
@@ -234,25 +240,34 @@ segs=$(printf '%s' "$cmd" | segments 2>/dev/null) || exit 0
 
 PREV=(); NEXT=(); GATE=(); GARGS=(); GART=(); GREPO=(); GDIG=(); GWHY=()
 allamp=1; idx=0
-while IFS=$'\t' read -r pv nx raw exp; do
+while IFS=$'\t' read -r pv nx raw exp asg; do
   PREV[$idx]=$pv; NEXT[$idx]=$nx; GATE[$idx]=
   [ "$pv" = '^' ] || [ "$pv" = '&&' ] || allamp=0
   [ "$nx" != '&' ] || allamp=0
+  sub=; case $raw in '('*) sub=1 ;; esac
   IFS=$US read -r -a W <<<"$exp"
   while [ ${#W[@]} -gt 0 ] && [ "${W[0]#(}" != "${W[0]}" ]; do
     W[0]=${W[0]#(}; [ -n "${W[0]}" ] || W=("${W[@]:1}")
   done
   if [ ${#W[@]} -eq 0 ]; then idx=$((idx + 1)); continue; fi
-  if [ "${W[0]}" = cd ]; then
-    # A target the hook cannot resolve -- a variable the command itself set, a folder
-    # gone by now -- leaves every later gate's files unknown rather than this folder's.
-    if [ -n "$EFF" ]; then
-      t=${W[1]:-$HOME}; case $t in -P|-L) t=${W[2]:-$HOME} ;; esac
-      case $t in /*) ;; *) t=$EFF/$t ;; esac
-      if [ -d "$t" ]; then EFF=$(cd -- "$t" 2>/dev/null && pwd -P) || EFF=; else EFF=; fi
-    fi
-    idx=$((idx + 1)); continue
-  fi
+  case ${W[0]} in
+    cd|pushd|popd)
+      # A cd inside a subshell moves only the subshell. A target the hook cannot resolve
+      # -- a variable an earlier segment assigns, a folder gone by now, a popd, a pushd
+      # that turns the stack -- leaves every later gate's files unknown, not this folder's.
+      if [ -z "$sub" ] && [ -n "$EFF" ]; then
+        for n in $asg; do case $raw in *"\$$n"*|*"\${$n}"*) EFF= ;; esac; done
+        t=${W[1]:-}; [ "${W[0]}" = cd ] && case $t in -P|-L) t=${W[2]:-} ;; esac
+        case ${W[0]}:$t in
+          popd:*|pushd:|pushd:[-+]*) EFF= ;;
+          *)
+            t=${t:-$HOME}
+            case $t in /*) ;; *) t=$EFF/$t ;; esac
+            if [ -n "$EFF" ] && [ -d "$t" ]; then EFF=$(cd -- "$t" 2>/dev/null && pwd -P) || EFF=; else EFF=; fi ;;
+        esac
+      fi
+      idx=$((idx + 1)); continue ;;
+  esac
   raw=${raw#"${raw%%[!( ]*}"}
   kind=
   if printf '%s' "$raw" | grep -qE "$G0"; then
@@ -384,7 +399,7 @@ while [ "$i" -le "$last" ]; do
   fi
   case $signal in
     contradiction)
-      line="$line CONTRADICTION: the same gate over the same artefact and the same tree digest recorded ok=${pok}"
+      line="$line CONTRADICTION: the same gate with the same arguments over the same tree digest recorded ok=${pok}"
       line="$line at ${pts} (agent ${pag}, tool_use_id ${ptu}): \`${pcmd}\` -- now \`${cmd}\`." ;;
     repeat)
       line="$line REPEAT: the same gate with the same arguments already ran over this tree digest"

@@ -94,6 +94,7 @@ fail 'bash scripts/test-a.sh src.txt --slow' agent-b
 same "same artefact, opposite verdict, other arguments: no contradiction" "$(field .signal)" null
 fail 'bash scripts/test-a.sh src.txt --fast' agent-b
 same "same arguments, opposite verdict: contradiction" "$(field .signal)" '"contradiction"'
+has "the sentence says the arguments match" "$CTX" 'same arguments'
 has "the sentence names the earlier command" "$CTX" '`bash scripts/test-a.sh src.txt --fast`'
 same "the row carries the other agent" "$(field .agent_id)" '"agent-b"'
 same "the prior row's agent is named" "$(field .prior_agent_id)" '"main"'
@@ -249,6 +250,22 @@ pass "cd $D/gone && bash scripts/test-a.sh"
 same "a cd into a folder that is not there: files unknown" "$(field '[.repo, .digest]')" '[null,null]'
 pass "cd \"\$GR_ELSEWHERE\"; cd $R && bash scripts/test-a.sh"
 same "  for the rest of the command" "$(field '[.repo, .digest]')" '[null,null]'
+GR_X=$R pass "GR_X=$D/repo2; cd \"\$GR_X\" && bash scripts/test-a.sh"
+same "a variable the command reassigns is not read from the hook's own environment" \
+  "$(field '[.repo, .digest]')" '[null,null]'
+GR_X=$R pass "export GR_X=$D/repo2; cd \"\${GR_X}\" && bash scripts/test-a.sh"
+same "  nor one it exports" "$(field '[.repo, .digest]')" '[null,null]'
+RP=$(cd -- "$R" && pwd -P); R2P=$(cd -- "$D/repo2" && pwd -P)
+fresh pd
+pass 'bash scripts/test-a.sh'
+pass "pushd $D/repo2 && bash scripts/test-a.sh"
+same "a pushd is followed as a cd is" "$(field .repo)" "\"$R2P\""
+same "  so the project's own run is not repeated" "$(field .signal)" null
+pass "pushd $D/repo2 && popd && bash scripts/test-a.sh"
+same "after a popd the folder is unknown" "$(field '[.repo, .digest]')" '[null,null]'
+fresh sub
+pass "(cd $D/repo2 && true); bash scripts/test-a.sh"
+same "a cd inside a subshell does not move the command after it" "$(field .repo)" "\"$RP\""
 
 printf '\n== a check script outside the repository and the plugin ==\n'
 mkdir -p "$D/copy/scripts"; cp "$R/scripts/test-a.sh" "$D/copy/scripts/"
@@ -262,6 +279,11 @@ hasnt "  and its notice carries no digest of the project" "$CTX" "$PD"
 has   "  but says the files are unknown" "$CTX" "files unknown"
 pass "bash $D/copy/scripts/test-a.sh"
 same "  nor of its own earlier run" "$(field .signal)" null
+chmod +x "$D/copy/scripts/test-a.sh"
+n0=$(check_rows)
+pass "$D/copy/scripts/test-a.sh"
+same "the copy executed directly records nothing, as a system binary does" "$(check_rows)" "$n0"
+same "  and says nothing" "$OUT" ""
 pass 'bash scripts/test-a.sh' '' "$D/copy"
 same "run from its own folder, in no repository: no digest" "$(field .digest)" null
 has   "  said as such" "$CTX" "tree digest none (not in a repository)"

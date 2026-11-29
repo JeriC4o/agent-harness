@@ -236,10 +236,14 @@ mkdir -p "$NOJQ"
 # own output, and a sandbox missing `dirname` later did the same with 99 bytes
 # once the script began resolving a sibling. A case that strips more than the
 # one thing under test measures the strip, not the case.
+NOJQ_OK=1
 for t in bash cat sed mkdir dirname tr; do
-  p=$(command -v "$t") || { bad "precondition: $t is not on PATH, so the sandbox cannot be built"; continue; }
+  p=$(command -v "$t") || { NOJQ_OK=0; cannot "precondition: $t is not on PATH, so the sandbox cannot be built"; continue; }
   ln -sf "$p" "${NOJQ}/${t}"
 done
+if [ "$NOJQ_OK" = 0 ]; then
+  cannot "the absent-jq and failing-jq legs run in that sandbox, so they cannot run either"
+else
 check "precondition: the sandbox resolves bash, so the script will actually run" \
   "$( PATH="$NOJQ" command -v bash >/dev/null 2>&1 && echo yes || echo no )" "yes"
 check "precondition: and it resolves no jq, which is the condition under test" \
@@ -279,6 +283,7 @@ check "failing jq: rc 0" "$RC" "0"
 check "failing jq: silent" "$(bytes)" "0"
 check "failing jq: no row anywhere" "$(all_rows)" "0"
 rm -f "${NOJQ}/jq"
+fi
 
 # ---------------------------------------------------------------------------
 printf '\n== AC17: an agent-mark row is invisible to the tier-1 detector ==\n'

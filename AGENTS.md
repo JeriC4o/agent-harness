@@ -219,7 +219,7 @@ at that heading.
 | `README.md` | `readme-update` |
 | `docs/plan-invariants.md`, any instruction file on the surfaces it examines, `hooks/lib/plan-invariants-guard.sh` | `plan-invariants` |
 | `AGENTS.md` § Build & Test, or a `test-*.sh` added or removed | `gate-inventory`, `scripts/test-run-checks.sh` |
-| `hooks/lib/test-gate-record.sh`, `hooks/lib/test-ledger-write.sh`, `hooks/lib/test-loop-agent-mark.sh`, `hooks/lib/test-loop-index.sh`, `hooks/lib/test-loop-verdict.sh`, `scripts/test-plan-archive.sh`, `scripts/test-hook-behaviour.sh` — the suites it runs where a leg cannot run | `scripts/test-run-checks.sh` |
+| `hooks/lib/test-gate-record.sh`, `hooks/lib/test-ledger-write.sh`, `hooks/lib/test-loop-agent-mark.sh`, `hooks/lib/test-loop-index.sh`, `hooks/lib/test-loop-verdict.sh`, `scripts/test-plan-archive.sh`, `scripts/test-hook-behaviour.sh`, `skills/task/scripts/test-check-fix-plan.sh` — the suites whose exit lines it reads, all but the last of which it runs where a leg cannot run | `scripts/test-run-checks.sh` |
 | `hooks/lib/loop-*`, `scripts/bin-of.jq`, `ai-docs/fixtures/loop-corpus/` | `scripts/test-loop-grid.sh`, `scripts/test-loop-corpus.sh` |
 | `scripts/tree-digest.sh` | `scripts/test-checklist-ledger.sh`, `hooks/lib/test-gate-record.sh` |
 | `scripts/plan-freeze.sh` | `scripts/test-checklist-ledger.sh` |
@@ -229,6 +229,7 @@ at that heading.
 | `scripts/deliberate-absence.sh` | `scripts/test-check-plan-links.sh`, `scripts/test-check-plan-convergence.sh`, `scripts/test-plan-archive.sh` |
 | `docs/plan-invariants.md`, `ai-docs/plans/done/` | `scripts/test-plan-archive.sh` |
 | `hooks/lib/gate-pattern.sh` | `hooks/lib/test-gate-record.sh`, `scripts/test-hook-behaviour.sh`, `hooks/lib/test-harness-managed.sh` |
+| `hooks/lib/gate-record.sh` | `scripts/test-hook-behaviour.sh` |
 | any tracked text file — the foreign-identifier leg reads the whole tree | `method-purity` |
 | any file the vocabulary check reads — the glossary, every file under `docs/`, `skills/`, `agents/`, `rules/`, `hooks/`, `scripts/` or `templates/project/`, and `AGENTS.md`, `ai-docs/context.md`, `ai-docs/learnings/README.md`, `README.md`, `.claude-plugin/*.json` | `vocabulary` |
 | `hooks/lib/glossary-names.sh` | `scripts/test-check-vocabulary.sh` |

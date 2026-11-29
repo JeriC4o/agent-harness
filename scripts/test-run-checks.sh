@@ -590,6 +590,20 @@ as_root hooks/lib/test-loop-agent-mark.sh
 as_root hooks/lib/test-loop-index.sh
 as_root hooks/lib/test-loop-verdict.sh
 as_root scripts/test-plan-archive.sh
+as_root scripts/test-hook-behaviour.sh
+# A shell the vocabulary legs read that is not installed is a leg it cannot run.
+OUT=$(HB_SHELLS='bash sh no-such-shell' bash "$ROOT/scripts/test-hook-behaviour.sh" 2>&1); RC=$?
+check "scripts/test-hook-behaviour.sh, a shell that is not installed: rc 2" "$RC" "2"
+has   "  with no leg failing" "$OUT" ", 0 failed, "
+has   "  and the shell named as could not run" "$OUT" "COULD NOT RUN no-such-shell"
+# Swapped, a suite with a failing leg and a leg it could not run exits 2, and the
+# runner would show a real finding as could not run.
+TAIL2=$(printf '%s\n%s' '[ "$FAIL" -eq 0 ] || exit 1' '[ "$CANNOT" -eq 0 ] || exit 2')
+for s in hooks/lib/test-gate-record.sh hooks/lib/test-ledger-write.sh hooks/lib/test-loop-agent-mark.sh \
+         hooks/lib/test-loop-index.sh hooks/lib/test-loop-verdict.sh scripts/test-plan-archive.sh \
+         scripts/test-hook-behaviour.sh skills/task/scripts/test-check-fix-plan.sh; do
+  check "$s ends on exit 1 for a finding, then exit 2" "$(tail -n 2 "$ROOT/$s")" "$TAIL2"
+done
 PHYS="$T/tmp-physical"; mkdir -p "$PHYS" "$T/home"
 printf '#!/usr/bin/env bash\np=$(cd /tmp && pwd -P); a=()\nfor x in "$@"; do case $x in /tmp/*) x="${p}/${x#/tmp/}" ;; esac; a+=("$x"); done\nexec %s "${a[@]}"\n' \
   "$(command -v mktemp)" > "$PHYS/mktemp"

@@ -485,14 +485,24 @@ check "state 3 (empty string) is byte-identical to state 2" "$S3" "$S2"
 
 TGT="${FAKE}/rules/ast-index.md"
 chmod 000 "$TGT"
-[ -r "$TGT" ] && bad "state 4 precondition: the target is still readable, so this state measures nothing" \
-              || ok "state 4 precondition: the target is unreadable"
+# Run as root, a chmod 000 file stays readable: the state then cannot be built, which
+# is no finding, and every leg comparing against it cannot run either.
+S4_OK=0
+if [ -r "$TGT" ]; then
+  cannot "state 4 precondition: the target is still readable, so this state measures nothing"
+else
+  S4_OK=1; ok "state 4 precondition: the target is unreadable"
+fi
 state "CLAUDE_PLUGIN_ROOT=\"$FAKE\""
 S4=$(PRINTED)
 chmod 644 "$TGT"
-case "$S4" in *'read access to the plugin directory'*) ok "state 4 names the requirement" ;; *) bad "state 4 does not name the read requirement" ;; esac
-case "$S4" in *"$FAKE"*) ok "state 4 names the plugin directory" ;; *) bad "state 4 does not name the directory" ;; esac
-case "$S4" in *unset*|*'not set'*) bad "state 4 claims the variable is unset, which it is not" ;; *) ok "state 4 claims nothing about why" ;; esac
+if [ "$S4_OK" = 1 ]; then
+  case "$S4" in *'read access to the plugin directory'*) ok "state 4 names the requirement" ;; *) bad "state 4 does not name the read requirement" ;; esac
+  case "$S4" in *"$FAKE"*) ok "state 4 names the plugin directory" ;; *) bad "state 4 does not name the directory" ;; esac
+  case "$S4" in *unset*|*'not set'*) bad "state 4 claims the variable is unset, which it is not" ;; *) ok "state 4 claims nothing about why" ;; esac
+else
+  cannot "state 4's three legs read that state, so they cannot run either"
+fi
 
 FAKE5="${WORK}/plugin5"
 mkdir -p "${FAKE5}/hooks/lib" "${FAKE5}/rules"
@@ -500,13 +510,21 @@ cp "${ROOT}/hooks/lib/plugin-ref.sh" "${FAKE5}/hooks/lib/plugin-ref.sh"
 chmod 755 "${FAKE5}/hooks/lib/plugin-ref.sh"
 printf 'x\n' > "${FAKE5}/rules/ast-index.md"
 chmod 000 "$FAKE5"
-[ -x "$FAKE5" ] && bad "state 5 precondition: the root is still traversable" \
-                || ok "state 5 precondition: the root is not traversable"
+S5_OK=0
+if [ -x "$FAKE5" ]; then
+  cannot "state 5 precondition: the root is still traversable"
+else
+  S5_OK=1; ok "state 5 precondition: the root is not traversable"
+fi
 state "CLAUDE_PLUGIN_ROOT=\"$FAKE5\""
 S5=$(PRINTED)
 chmod 755 "$FAKE5"
-check "state 5 (root unreadable) is byte-identical to state 4 with its own root" \
-  "${S5//"$FAKE5"/R}" "${S4//"$FAKE"/R}"
+if [ "$S4_OK$S5_OK" = 11 ]; then
+  check "state 5 (root unreadable) is byte-identical to state 4 with its own root" \
+    "${S5//"$FAKE5"/R}" "${S4//"$FAKE"/R}"
+else
+  cannot "state 5's comparison with state 4 needs both states built"
+fi
 
 # AC4a. The degenerate address is what an absence-only assertion cannot see.
 FAKE6="${WORK}/plugin6"
@@ -519,8 +537,12 @@ printf 'x\n' > "${FAKE6}/rules/ast-index.md"
   || bad "state 6 precondition: the stand-in resolver printed something"
 state "CLAUDE_PLUGIN_ROOT=\"$FAKE6\""
 S6=$(PRINTED)
-check "state 6 (silent resolver) is byte-identical to state 4 with its own root" \
-  "${S6//"$FAKE6"/R}" "${S4//"$FAKE"/R}"
+if [ "$S4_OK" = 1 ]; then
+  check "state 6 (silent resolver) is byte-identical to state 4 with its own root" \
+    "${S6//"$FAKE6"/R}" "${S4//"$FAKE"/R}"
+else
+  cannot "state 6's comparison with state 4 needs state 4 built"
+fi
 case "$S6" in '.') bad "state 6 emitted the degenerate 'See .'" ;; *) ok "state 6 emits a directory-naming address, not 'See .'" ;; esac
 
 printf '\n== AC4a control: without the emptiness guard, state 6 degenerates ==\n'
@@ -967,13 +989,21 @@ FO="${WORK}/failopen"
 mkdir -p "${FO}/absent" "${FO}/unread/hooks/lib" "${FO}/empty/hooks/lib"
 cp "${ROOT}/hooks/lib/gate-pattern.sh" "${FO}/unread/hooks/lib/"; chmod 000 "${FO}/unread/hooks/lib/gate-pattern.sh"
 printf 'B=x\n' > "${FO}/empty/hooks/lib/gate-pattern.sh"
-[ -r "${FO}/unread/hooks/lib/gate-pattern.sh" ] && bad "the unreadable fixture is readable; its legs measure nothing"
+UNREAD_OK=1
+if [ -r "${FO}/unread/hooks/lib/gate-pattern.sh" ]; then
+  UNREAD_OK=0; cannot "the unreadable fixture is readable, so the unreadable-file legs below cannot run"
+fi
 PIPED='bash scripts/test-x.sh | tail -3'
-for sh in bash sh dash; do
-  if ! command -v "$sh" >/dev/null 2>&1; then printf '  skip %s is not installed\n' "$sh"; continue; fi
+# The shell list is read from HB_SHELLS so the runner's suite can name one that is absent.
+for sh in ${HB_SHELLS:-bash sh dash}; do
+  if ! command -v "$sh" >/dev/null 2>&1; then cannot "${sh} is not installed, so its four legs cannot run"; continue; fi
   check "${sh}: present, the piped gate is refused" "$(gate_verdict "$PIPED" "$GATE_CMD" "$ROOT" "$sh")" "BLOCK"
   check "${sh}: absent file fails open" "$(gate_verdict "$PIPED" "$GATE_CMD" "${FO}/absent" "$sh")" "pass"
-  check "${sh}: unreadable file fails open" "$(gate_verdict "$PIPED" "$GATE_CMD" "${FO}/unread" "$sh")" "pass"
+  if [ "$UNREAD_OK" = 1 ]; then
+    check "${sh}: unreadable file fails open" "$(gate_verdict "$PIPED" "$GATE_CMD" "${FO}/unread" "$sh")" "pass"
+  else
+    cannot "${sh}: unreadable file fails open"
+  fi
   check "${sh}: a file leaving G empty fails open" "$(gate_verdict "$PIPED" "$GATE_CMD" "${FO}/empty" "$sh")" "pass"
 done
 chmod 644 "${FO}/unread/hooks/lib/gate-pattern.sh"
@@ -1342,6 +1372,22 @@ check "only origin/main: a three-dot diff of a branch with commits ahead passes"
 git -C "$DRC" checkout -q --no-track -b level origin/main
 check "  a branch with none ahead is refused" "$(dr_in "$DRC" 'git diff origin/main...HEAD')" "BLOCK"
 has   "  naming the base as it resolved" "$(cat "${WORK}/dr.err")" "no commits ahead of origin/main"
+
+# The remote-tracking ref is read before the local branch: a stale local main would
+# count origin/main's newer commits as this branch's own.
+DRS="${WORK}/dr-stale"
+fx_repo "${WORK}/dr-seed2" main '`main`'
+gitc "${WORK}/dr-seed2" commit -q --allow-empty -m newer
+git init -q --bare "${WORK}/dr2.git"
+git -C "${WORK}/dr-seed2" push -q "${WORK}/dr2.git" main 2>/dev/null
+git clone -q "file://${WORK}/dr2.git" "$DRS" 2>/dev/null
+git -C "$DRS" checkout -q --no-track -b level origin/main
+git -C "$DRS" update-ref refs/heads/main origin/main~1
+check "control: the local main is one commit behind origin/main" \
+  "$(git -C "$DRS" rev-list --count refs/heads/main..refs/remotes/origin/main)" "1"
+check "a stale local main, a branch level with origin/main: refused" \
+  "$(dr_in "$DRS" 'git diff origin/main...HEAD')" "BLOCK"
+has   "  naming origin/main" "$(cat "${WORK}/dr.err")" "no commits ahead of origin/main"
 
 DRK="${WORK}/dr-copy"
 fx_repo "${WORK}/dr-wc" main '`main`'
