@@ -219,7 +219,7 @@ at that heading.
 | `README.md` | `readme-update` |
 | `docs/plan-invariants.md`, any instruction file on the surfaces it examines, `hooks/lib/plan-invariants-guard.sh` | `plan-invariants` |
 | `AGENTS.md` § Build & Test, or a `test-*.sh` added or removed | `gate-inventory`, `scripts/test-run-checks.sh` |
-| `hooks/lib/test-ledger-write.sh`, `hooks/lib/test-loop-agent-mark.sh`, `hooks/lib/test-loop-index.sh`, `hooks/lib/test-loop-verdict.sh`, `scripts/test-plan-archive.sh`, `scripts/test-hook-behaviour.sh` — the suites it runs where a leg cannot run | `scripts/test-run-checks.sh` |
+| `hooks/lib/test-gate-record.sh`, `hooks/lib/test-ledger-write.sh`, `hooks/lib/test-loop-agent-mark.sh`, `hooks/lib/test-loop-index.sh`, `hooks/lib/test-loop-verdict.sh`, `scripts/test-plan-archive.sh`, `scripts/test-hook-behaviour.sh` — the suites it runs where a leg cannot run | `scripts/test-run-checks.sh` |
 | `hooks/lib/loop-*`, `scripts/bin-of.jq`, `ai-docs/fixtures/loop-corpus/` | `scripts/test-loop-grid.sh`, `scripts/test-loop-corpus.sh` |
 | `scripts/tree-digest.sh` | `scripts/test-checklist-ledger.sh`, `hooks/lib/test-gate-record.sh` |
 | `scripts/plan-freeze.sh` | `scripts/test-checklist-ledger.sh` |

@@ -68,8 +68,9 @@ fix round, which sends a real defect to the bugfix workflow.
 ## What the gate record reports along the way
 
 The gate record stamps every covered gate run with the tree digest and flags a **repeat** (the same gate
-with the same arguments over the same tree) or a **contradiction** (the same gate over the same artefact
-and tree with the opposite verdict). The flag is a ledger row, and the hook's line also reaches the
+with the same arguments over the same tree) or a **contradiction** (the same, with the opposite verdict).
+A run launched in the background carries no verdict yet and is matched by nothing, and a run whose files
+the hook cannot place is recorded as unknown and matched by nothing either. The flag is a ledger row, and the hook's line also reaches the
 calling agent's own context, a subagent's included, after a pass or a failure (observed on the installed
 0.1.53 build). A reviewer that
 re-runs a scoped check over the tree the author's run was stamped against gets a repeat — **expected, not

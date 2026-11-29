@@ -178,7 +178,7 @@ one whose transcript is on disk without that `tool_use_id` in it. `unresolved_ca
 
 **`gates` is the gate record's view of the same session.** `repeats` counts gate runs whose gate, arguments
 and tree digest matched an earlier run — the same check re-run with nothing it examines changed.
-`contradictions` counts runs whose gate, artefact and tree digest matched an earlier run with the opposite
+`contradictions` counts runs whose gate, arguments and tree digest matched an earlier run with the opposite
 verdict — one check answering both ways about one unchanged thing, so at least one of the two answers was
 wrong or depended on state outside the tree, such as a fetched remote or a prefix command. Each entry in
 `signals` carries `tool_use_id` and `prior.tool_use_id`; join both to the run and read what lay between

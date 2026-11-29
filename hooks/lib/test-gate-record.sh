@@ -4,9 +4,10 @@ set -uo pipefail
 
 HERE=$(cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(cd -- "$HERE/../.." && pwd)
-PASS=0; FAIL=0
+PASS=0; FAIL=0; CANNOT=0
 ok()    { PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 bad()   { FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$1"; }
+cannot(){ CANNOT=$((CANNOT+1)); printf '  COULD NOT RUN %s\n' "$1"; }
 same()  { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (want [$3], got [$2])"; fi; }
 has()   { case $2 in *"$3"*) ok "$1" ;; *) bad "$1 (no [$3] in: $2)" ;; esac; }
 hasnt() { case $2 in *"$3"*) bad "$1 (found [$3] in: $2)" ;; *) ok "$1" ;; esac; }
@@ -34,12 +35,13 @@ git -C "$R" -c user.email=t@t -c user.name=t commit -qm base
 
 LD="$D/loops"
 SID=s1
-fire() { # <event> <command> [agent] [cwd] -> stdout of the hook in $OUT, rc in $RC
-  local ag=${3:-} cwd=${4:-$R}
+fire() { # <event> <command> [agent] [cwd] -> stdout of the hook in $OUT, rc in $RC; $EXTRA is merged into the payload
+  local ag=${3:-} cwd=${4:-$R} x=${EXTRA:-}
+  [ -n "$x" ] || x='{}'
   N=$((N + 1))
-  jq -nc --arg e "$1" --arg c "$2" --arg t "tu-$N" --arg cwd "$cwd" --arg a "$ag" --arg s "$SID" \
-    '{session_id:$s, hook_event_name:$e, tool_use_id:$t, cwd:$cwd, tool_input:{command:$c}}
-     + (if $a == "" then {} else {agent_id:$a} end)' > "$D/pay.json"
+  jq -nc --arg e "$1" --arg c "$2" --arg t "tu-$N" --arg cwd "$cwd" --arg a "$ag" --arg s "$SID" --argjson x "$x" \
+    '({session_id:$s, hook_event_name:$e, tool_use_id:$t, cwd:$cwd, tool_input:{command:$c}}
+     + (if $a == "" then {} else {agent_id:$a} end)) * $x' > "$D/pay.json"
   OUT=$(HARNESS_LOOP_DIR="$LD" bash "$H" < "$D/pay.json" 2> "$D/err"); RC=$?
   CTX=$(printf '%s' "$OUT" | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)
 }
@@ -89,11 +91,12 @@ pass 'bash scripts/test-a.sh src.txt --fast'
 same "same gate, args and digest is a repeat" "$(field .signal)" '"repeat"'
 same "naming the earlier invocation" "$(field .prior_tool_use_id)" "\"tu-$((N - 1))\""
 fail 'bash scripts/test-a.sh src.txt --slow' agent-b
-same "same artefact, opposite verdict, another mode: contradiction" "$(field .signal)" '"contradiction"'
+same "same artefact, opposite verdict, other arguments: no contradiction" "$(field .signal)" null
+fail 'bash scripts/test-a.sh src.txt --fast' agent-b
+same "same arguments, opposite verdict: contradiction" "$(field .signal)" '"contradiction"'
 has "the sentence names the earlier command" "$CTX" '`bash scripts/test-a.sh src.txt --fast`'
 same "the row carries the other agent" "$(field .agent_id)" '"agent-b"'
 same "the prior row's agent is named" "$(field .prior_agent_id)" '"main"'
-fail 'bash scripts/test-a.sh src.txt --slow'
 same "a contradiction outranks a repeat" "$(field .signal)" '"contradiction"'
 
 fresh fix
@@ -139,8 +142,7 @@ printf '**Selection flag:** `%%SELECTION_FLAG%%`\n' > "$R/AGENTS.md"
 git -C "$R" -c user.email=t@t -c user.name=t commit -qam unfilled
 fresh unfilled
 pass 'bash scripts/test-a.sh --only a'
-fail 'bash scripts/test-a.sh'
-same "an unfilled flag classes nothing as selection" "$(field .signal)" '"contradiction"'
+same "an unfilled flag classes nothing as selection" "$(field .artefact)" '[]'
 pass 'bash scripts/test-a.sh %SELECTION_FLAG% a'
 same "not even the placeholder token itself" "$(field .artefact)" '[]'
 printf '**Selection flag:** none\n' > "$R/AGENTS.md"
@@ -181,6 +183,52 @@ fail 'bash scripts/test-a.sh src.txt | cat'
 same "a null verdict takes part in repeats" "$(field .signal)" '"repeat"'
 pass 'bash scripts/test-a.sh src.txt | cat'
 same "and never in a contradiction" "$(field .signal)" '"repeat"'
+fresh nul
+pass 'bash scripts/test-a.sh | cat'
+has   "a null verdict's notice says the verdict is unknown" "$CTX" "verdict is unknown"
+hasnt "  and never that the gate exited zero" "$CTX" "exited zero"
+fail 'true || bash scripts/test-a.sh'
+hasnt "  nor non-zero" "$CTX" "exited non-zero"
+
+printf '\n== a background launch ==\n'
+BG='{"tool_input":{"run_in_background":true}}'
+fresh bg
+pass 'bash scripts/test-a.sh src.txt'
+EXTRA=$BG pass 'bash scripts/test-a.sh src.txt'
+same "a background launch is recorded with its verdict unknown" "$(field .ok)" null
+same "  and a background mark" "$(field .background)" true
+has   "  its notice says the verdict is not yet known" "$CTX" "verdict is not yet known"
+hasnt "  and never that the gate exited zero" "$CTX" "exited zero"
+same  "  it repeats nothing" "$(field .signal)" null
+fresh bg2
+EXTRA=$BG pass 'bash scripts/test-a.sh src.txt'
+fail 'bash scripts/test-a.sh src.txt'
+same "a later foreground failure contradicts no launch" "$(field .signal)" null
+fresh bg3
+EXTRA=$BG pass 'bash scripts/test-a.sh src.txt'
+pass 'bash scripts/test-a.sh src.txt'
+same "  and a later foreground pass repeats none" "$(field .signal)" null
+fresh bg4
+EXTRA='{"tool_response":{"stdout":"Command running in background with ID: b1. Output is being written to: /tmp/b1.output"}}' \
+  pass 'bash scripts/test-a.sh'
+same "with no input field, the launch reply marks it" "$(field .background)" true
+EXTRA='{"tool_response":"Command running in background with ID: b2."}' pass 'bash scripts/test-a.sh'
+same "  a reply given as text as well" "$(field .background)" true
+pass 'bash scripts/test-a.sh'
+same "  a foreground run is unmarked" "$(field .background)" null
+
+printf '\n== a command that only reads a check script ==\n'
+fresh rd
+for c in 'bash -n scripts/test-a.sh' 'sh -n scripts/test-a.sh' 'bash -nv scripts/test-a.sh' \
+         'bash -o noexec scripts/test-a.sh' 'cat scripts/test-a.sh' 'grep -n exit scripts/test-a.sh' \
+         'sed -n 1p scripts/test-a.sh'; do
+  pass "$c"
+  same "no run and no notice: $c" "$OUT" ""
+done
+check_rows() { if [ -f "$LD/$SID.jsonl" ]; then grep -c '"kind":"gate"' "$LD/$SID.jsonl"; else printf 0; fi; }
+same "and no row" "$(check_rows)" 0
+pass 'bash -n scripts/test-a.sh && bash scripts/test-a.sh'
+same "a parse beside a run records the run alone" "$(check_rows)" 1
 
 printf '\n== another repository at the same tree digest ==\n'
 git clone -q "$R" "$D/repo2"
@@ -189,6 +237,34 @@ same "a clone at the same state has the same digest" "$(jq -r .digest "$LD/rp.js
 same "and the same gate there is no repeat" "$(field .signal)" null
 fresh rc; pass 'bash scripts/test-a.sh'; fail 'bash scripts/test-a.sh' '' "$D/repo2"
 same "nor an opposite verdict a contradiction" "$(field .signal)" null
+
+printf '\n== a folder the hook cannot resolve ==\n'
+fresh cdv
+pass 'bash scripts/test-a.sh'
+pass "GR_ELSEWHERE=$D/repo2; cd \"\$GR_ELSEWHERE\" && bash scripts/test-a.sh"
+same "a cd through a variable the command set: files unknown" "$(field '[.repo, .digest]')" '[null,null]'
+same "  so the project's own run is not repeated" "$(field .signal)" null
+has   "  and the notice says the files are unknown" "$CTX" "files unknown"
+pass "cd $D/gone && bash scripts/test-a.sh"
+same "a cd into a folder that is not there: files unknown" "$(field '[.repo, .digest]')" '[null,null]'
+pass "cd \"\$GR_ELSEWHERE\"; cd $R && bash scripts/test-a.sh"
+same "  for the rest of the command" "$(field '[.repo, .digest]')" '[null,null]'
+
+printf '\n== a check script outside the repository and the plugin ==\n'
+mkdir -p "$D/copy/scripts"; cp "$R/scripts/test-a.sh" "$D/copy/scripts/"
+fresh cp
+pass 'bash scripts/test-a.sh'
+PD=$(lastrow | jq -r .digest)
+pass "bash $D/copy/scripts/test-a.sh"
+same "a copy run by its own path from the project: files unknown" "$(field '[.repo, .digest]')" '[null,null]'
+same "  so it repeats nothing of the project's" "$(field .signal)" null
+hasnt "  and its notice carries no digest of the project" "$CTX" "$PD"
+has   "  but says the files are unknown" "$CTX" "files unknown"
+pass "bash $D/copy/scripts/test-a.sh"
+same "  nor of its own earlier run" "$(field .signal)" null
+pass 'bash scripts/test-a.sh' '' "$D/copy"
+same "run from its own folder, in no repository: no digest" "$(field .digest)" null
+has   "  said as such" "$CTX" "tree digest none (not in a repository)"
 
 printf '\n== outside a repository, and broken surroundings ==\n'
 fresh out
@@ -203,7 +279,7 @@ pass 'bash scripts/test-a.sh'
 pass 'bash scripts/test-a.sh'
 same "a malformed ledger line is skipped" "$(field .signal)" '"repeat"'
 mkdir -p "$D/ro"; chmod 555 "$D/ro"
-if [ -w "$D/ro" ]; then bad "the read-only fixture is writable; the leg measures nothing"; else
+if [ -w "$D/ro" ]; then cannot "the read-only fixture is writable; the leg measures nothing"; else
   jq -nc --arg c 'bash scripts/test-a.sh' --arg cwd "$R" \
     '{session_id:"ro", hook_event_name:"PostToolUse", tool_use_id:"t", cwd:$cwd, tool_input:{command:$c}}' > "$D/pay.json"
   OUT=$(HARNESS_LOOP_DIR="$D/ro/x" TMPDIR="$D" bash "$H" < "$D/pay.json" 2> "$D/err"); RC=$?
@@ -222,7 +298,7 @@ printf 'B=x\n' > "$P/hooks/lib/gate-pattern.sh"
 pass 'bash scripts/test-a.sh'
 same "G left empty: nothing emitted" "$OUT$RC" "0"
 cp "$D/gp" "$P/hooks/lib/gate-pattern.sh"; chmod 000 "$P/hooks/lib/gate-pattern.sh"
-if [ -r "$P/hooks/lib/gate-pattern.sh" ]; then bad "the unreadable fixture is readable; the leg measures nothing"; else
+if [ -r "$P/hooks/lib/gate-pattern.sh" ]; then cannot "the unreadable fixture is readable; the leg measures nothing"; else
   pass 'bash scripts/test-a.sh'
   same "unreadable: nothing emitted" "$OUT$RC" "0"
 fi
@@ -230,5 +306,6 @@ chmod 644 "$P/hooks/lib/gate-pattern.sh"
 pass 'bash scripts/test-a.sh'
 has "restored: recorded again" "$CTX" "[gate-record]"
 
-printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
-[ "$FAIL" -eq 0 ]
+printf '\n%s passed, %s failed, %s could not run\n' "$PASS" "$FAIL" "$CANNOT"
+[ "$FAIL" -eq 0 ] || exit 1
+[ "$CANNOT" -eq 0 ] || exit 2

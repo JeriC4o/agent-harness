@@ -576,7 +576,7 @@ printf '\n== a suite that detects its own could-not-run exits 2, not 1 ==\n'
 # that answers 0, as root's own access checks would; with no installed harness
 # under the home directory; with /tmp read in its physical spelling.
 AS_ROOT="$T/as-root"; mkdir -p "$AS_ROOT"
-printf '#!/bin/sh\ncase $1 in 000|444|500) exit 0 ;; esac\nexec %s "$@"\n' "$(command -v chmod)" > "$AS_ROOT/chmod"
+printf '#!/bin/sh\ncase $1 in 000|444|500|555) exit 0 ;; esac\nexec %s "$@"\n' "$(command -v chmod)" > "$AS_ROOT/chmod"
 printf '#!/bin/sh\n[ "$*" = -u ] && { echo 0; exit 0; }\nexec %s "$@"\n' "$(command -v id)" > "$AS_ROOT/id"
 chmod +x "$AS_ROOT/chmod" "$AS_ROOT/id"
 as_root() { # <suite>
@@ -584,6 +584,7 @@ as_root() { # <suite>
   check "$1, as root: rc 2" "$RC" "2"
   has   "  with no leg failing" "$OUT" ", 0 failed, "
 }
+as_root hooks/lib/test-gate-record.sh
 as_root hooks/lib/test-ledger-write.sh
 as_root hooks/lib/test-loop-agent-mark.sh
 as_root hooks/lib/test-loop-index.sh

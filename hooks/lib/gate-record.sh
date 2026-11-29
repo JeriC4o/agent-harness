@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # PostToolUse / PostToolUseFailure on Bash: record every covered gate in the session's
 # loop ledger with the tree digest it ran against, and tell the calling agent. A repeat
-# (same gate, arguments and digest) and a contradiction (same gate, artefact and digest,
-# opposite verdict) are flagged at any distance and across agents. It never blocks:
-# every path exits 0.
+# (same gate, arguments and digest) and a contradiction (the same, with the opposite
+# verdict) are flagged at any distance and across agents. It never blocks: every path
+# exits 0.
 set -u
 
 HERE=$( { cd -- "$(dirname -- "$0")" && pwd -P; } 2>/dev/null ) || exit 0
@@ -34,10 +34,19 @@ cmd=$(printf '%s' "$in" | jq -r '.tool_input.command // empty' 2>/dev/null) || e
 [ -n "$cmd" ] || exit 0
 printf '%s' "$cmd" | grep -qE "$G|test|check|lint|verify" || exit 0
 
+# A background launch: the input field the host's Bash tool declares, else the launch
+# reply standing in for a payload that lacks it -- its wording is the host's to change.
 meta=$(printf '%s' "$in" | jq -r '[ (.session_id // "-"), (.tool_use_id // "-"), (.hook_event_name // "-"),
     (if (.agent_id | type) == "string" and .agent_id != "" then .agent_id else "main" end),
-    (.cwd // "-") ] | map(gsub("\t"; " ")) | @tsv' 2>/dev/null) || exit 0
-IFS=$'\t' read -r sid tuid ev agent pcwd <<<"$meta"
+    (.cwd // "-"),
+    ((.tool_response // null) as $r
+     | ($r | if type == "string" then . elif type == "object" then (.stdout // "" | tostring) else "" end) as $t
+     | if .tool_input.run_in_background == true
+          or ($t | startswith("Command running in background with ID:"))
+          or (($r | type) == "object" and (($r.backgroundTaskId // "") | tostring) != "")
+       then "1" else "0" end)
+  ] | map(gsub("\t"; " ")) | @tsv' 2>/dev/null) || exit 0
+IFS=$'\t' read -r sid tuid ev agent pcwd bg <<<"$meta"
 case $ev in
   PostToolUse) rcz=1 ;;
   PostToolUseFailure) rcz=0 ;;
@@ -169,8 +178,9 @@ norm() {
 
 TOPR=; SELFLAG=; DIGEST=
 set_repo() {
-  local t
-  t=$(git -C "$EFF" rev-parse --show-toplevel 2>/dev/null) || t=
+  local t=
+  # An empty -C is git's own working directory, which is the hook's, not the command's.
+  [ -n "$EFF" ] && { t=$(git -C "$EFF" rev-parse --show-toplevel 2>/dev/null) || t=; }
   [ -n "$t" ] && t=$(cd -- "$t" 2>/dev/null && pwd -P)
   [ "$t" = "$TOPR" ] && [ -n "$t" ] && return
   TOPR=$t; SELFLAG=; DIGEST=
@@ -197,11 +207,11 @@ classify() {
       v=${w#"$SELFLAG"=}
     else
       v=
-      case $w in /*) p=$w ;; *) p=$EFF/$w ;; esac
-      if [ -n "$w" ] && [ -f "$p" ]; then
+      case $w in /*) p=$w ;; *) p=${EFF:+$EFF/$w} ;; esac
+      if [ -n "$w" ] && [ -n "$p" ] && [ -f "$p" ]; then
         norm "$w"; h=$(git hash-object --no-filters -- "$p" 2>/dev/null) || h=unreadable
         paths+=("file:${NORM}@${h:0:12}")
-      elif [ -n "$w" ] && [ -d "$p" ]; then
+      elif [ -n "$w" ] && [ -n "$p" ] && [ -d "$p" ]; then
         norm "$w"; paths+=("dir:${NORM}")
       else
         modes+=("mode:${w}")
@@ -222,7 +232,7 @@ json_array() { if [ $# -eq 0 ]; then printf '[]'; else printf '%s\n' "$@" | jq -
 segs=$(printf '%s' "$cmd" | segments 2>/dev/null) || exit 0
 [ -n "$segs" ] || exit 0
 
-PREV=(); NEXT=(); GATE=(); GARGS=(); GART=(); GREPO=(); GDIG=()
+PREV=(); NEXT=(); GATE=(); GARGS=(); GART=(); GREPO=(); GDIG=(); GWHY=()
 allamp=1; idx=0
 while IFS=$'\t' read -r pv nx raw exp; do
   PREV[$idx]=$pv; NEXT[$idx]=$nx; GATE[$idx]=
@@ -234,9 +244,13 @@ while IFS=$'\t' read -r pv nx raw exp; do
   done
   if [ ${#W[@]} -eq 0 ]; then idx=$((idx + 1)); continue; fi
   if [ "${W[0]}" = cd ]; then
-    t=${W[1]:-$HOME}; case $t in -P|-L) t=${W[2]:-$HOME} ;; esac
-    case $t in /*) ;; *) t=$EFF/$t ;; esac
-    [ -d "$t" ] && EFF=$(cd -- "$t" 2>/dev/null && pwd -P)
+    # A target the hook cannot resolve -- a variable the command itself set, a folder
+    # gone by now -- leaves every later gate's files unknown rather than this folder's.
+    if [ -n "$EFF" ]; then
+      t=${W[1]:-$HOME}; case $t in -P|-L) t=${W[2]:-$HOME} ;; esac
+      case $t in /*) ;; *) t=$EFF/$t ;; esac
+      if [ -d "$t" ]; then EFF=$(cd -- "$t" 2>/dev/null && pwd -P) || EFF=; else EFF=; fi
+    fi
     idx=$((idx + 1)); continue
   fi
   raw=${raw#"${raw%%[!( ]*}"}
@@ -245,16 +259,26 @@ while IFS=$'\t' read -r pv nx raw exp; do
     case ${W[0]} in bash|sh|zsh) kind=shell ;; *) kind=tool ;; esac
   elif case ${W[0]} in */*) true ;; *) false ;; esac \
     && case ${W[0]} in *test*|*check*|*lint*|*verify*) true ;; *) false ;; esac; then
-    case ${W[0]} in /*) p=${W[0]} ;; *) p=$EFF/${W[0]} ;; esac
-    [ -f "$p" ] && kind=direct
+    case ${W[0]} in /*) p=${W[0]} ;; *) p=${EFF:+$EFF/${W[0]}} ;; esac
+    if [ -z "$p" ] || [ -f "$p" ]; then kind=direct; fi
   fi
   if [ -z "$kind" ]; then idx=$((idx + 1)); continue; fi
-  set_repo
-  gate=; rest=()
   j=1; while [ "$j" -lt ${#W[@]} ] && [ "${W[$j]#-}" != "${W[$j]}" ]; do j=$((j + 1)); done
+  if [ "$kind" = shell ]; then
+    po=; k=1
+    while [ "$k" -lt "$j" ]; do case ${W[$k]} in --*) ;; -*n*) po=1 ;; esac; k=$((k + 1)); done
+    if [ -n "$po" ]; then idx=$((idx + 1)); continue; fi
+  fi
+  set_repo
+  gate=; rest=(); why=
+  [ -n "$EFF" ] || why=folder
   case $kind in
     shell)
-      if [ "$j" -lt ${#W[@]} ]; then norm "${W[$j]}"; gate=$NORM; rest=("${W[@]:$((j + 1))}"); fi ;;
+      if [ "$j" -lt ${#W[@]} ]; then
+        if [ -n "$EFF" ]; then norm "${W[$j]}"; gate=$NORM; else gate=${W[$j]}; fi
+        rest=("${W[@]:$((j + 1))}")
+        case $gate in /*) [ -n "$TOPR" ] && why=outside ;; esac
+      fi ;;
     tool)
       gate=${W[0]}; rest=("${W[@]:1}")
       if [ "$j" -lt ${#W[@]} ]; then
@@ -263,15 +287,20 @@ while IFS=$'\t' read -r pv nx raw exp; do
     direct)
       # Checked in means inside the repository or the plugin; a system binary such as
       # /usr/bin/test normalises to an absolute path and is not a gate.
-      norm "${W[0]}"
-      case $NORM in /*) ;; *) gate=$NORM; rest=("${W[@]:1}") ;; esac ;;
+      if [ -n "$EFF" ]; then
+        norm "${W[0]}"
+        case $NORM in /*) ;; *) gate=$NORM; rest=("${W[@]:1}") ;; esac
+      else
+        gate=${W[0]}; rest=("${W[@]:1}")
+      fi ;;
   esac
   if [ -n "$gate" ]; then
     classify ${rest[@]+"${rest[@]}"}
     GATE[$idx]=$gate
     GARGS[$idx]=$(json_array ${ARGS[@]+"${ARGS[@]}"})
     GART[$idx]=$(json_array ${ART[@]+"${ART[@]}"})
-    GREPO[$idx]=$TOPR; GDIG[$idx]=$DIGEST
+    GWHY[$idx]=$why
+    if [ -n "$why" ]; then GREPO[$idx]=; GDIG[$idx]=; else GREPO[$idx]=$TOPR; GDIG[$idx]=$DIGEST; fi
   fi
   idx=$((idx + 1))
 done <<<"$segs"
@@ -280,6 +309,7 @@ last=$((idx - 1))
 
 verdict() {
   local i=$1 k
+  if [ "$bg" = 1 ]; then printf null; return; fi
   if [ "$allamp" = 1 ] && [ "$rcz" = 1 ]; then printf true; return; fi
   if [ "$i" -ne "$last" ] || [ "${NEXT[$i]}" = '&' ]; then printf null; return; fi
   case ${PREV[$i]} in
@@ -309,14 +339,14 @@ i=0
 while [ "$i" -le "$last" ]; do
   if [ -z "${GATE[$i]:-}" ]; then i=$((i + 1)); continue; fi
   ok=$(verdict "$i")
-  repo=${GREPO[$i]}; dig=${GDIG[$i]}
+  repo=${GREPO[$i]}; dig=${GDIG[$i]}; why=${GWHY[$i]}
   prior=
-  if [ -n "$ledger" ] && [ -n "$repo" ] && [ -n "$dig" ] && [ -f "$ledger" ]; then
+  if [ -n "$ledger" ] && [ -n "$repo" ] && [ -n "$dig" ] && [ "$bg" != 1 ] && [ -f "$ledger" ]; then
     prior=$(jq -Rnr --arg repo "$repo" --arg g "${GATE[$i]}" --arg d "$dig" \
-        --argjson a "${GARGS[$i]}" --argjson art "${GART[$i]}" --argjson ok "$ok" '
+        --argjson a "${GARGS[$i]}" --argjson ok "$ok" '
       [inputs | fromjson? | select(type == "object" and .kind == "gate" and .repo == $repo
-        and .gate == $g and .digest == $d)] as $rows
-      | ([$rows[] | select(.artefact == $art and $ok != null and .ok != null and .ok != $ok)] | last) as $c
+        and .gate == $g and .digest == $d and .background != true)] as $rows
+      | ([$rows[] | select(.args == $a and $ok != null and .ok != null and .ok != $ok)] | last) as $c
       | ([$rows[] | select(.args == $a)] | last) as $r
       | if $c != null then ["contradiction", $c]
         elif $r != null then ["repeat", $r] else empty end
@@ -329,16 +359,29 @@ while [ "$i" -le "$last" ]; do
   if [ -n "$ledger" ]; then
     row=$(jq -nc --arg g "${GATE[$i]}" --argjson a "${GARGS[$i]}" --argjson art "${GART[$i]}" \
         --arg repo "$repo" --arg d "$dig" --argjson ok "$ok" --arg ag "$agent" --arg tu "$tuid" \
-        --arg cwd "$pcwd" --arg c "$cmd" --arg s "$signal" --arg ptu "$ptu" --arg pts "$pts" --arg pag "$pag" '
+        --arg cwd "$pcwd" --arg c "$cmd" --arg s "$signal" --arg ptu "$ptu" --arg pts "$pts" --arg pag "$pag" \
+        --arg bg "$bg" '
       {ts: (now | todate), kind: "gate", gate: $g, args: $a, artefact: $art,
        repo: (if $repo == "" then null else $repo end), digest: (if $d == "" then null else $d end),
        ok: $ok, agent_id: $ag, tool_use_id: $tu, cwd: $cwd, command: $c,
        signal: (if $s == "" then null else $s end)}
+      + (if $bg == "1" then {background: true} else {} end)
       + (if $s == "" then {} else {prior_tool_use_id: $ptu, prior_ts: $pts, prior_agent_id: $pag} end)
     ' 2>/dev/null) || row=
     [ -z "$row" ] || harness_ledger_append "$sid" "$ledger" "$row" || true
   fi
-  line="[gate-record] ${GATE[$i]} exited ${status}; tree digest ${dig:-none (not in a repository)}."
+  case $why in
+    folder) where='files unknown: a cd in the command could not be followed' ;;
+    outside) where='files unknown: the script lies outside this repository and the plugin' ;;
+    *) where="tree digest ${dig:-none (not in a repository)}" ;;
+  esac
+  if [ "$bg" = 1 ]; then
+    line="[gate-record] ${GATE[$i]} was launched in the background, so its verdict is not yet known; ${where}."
+  elif [ "$ok" = null ]; then
+    line="[gate-record] ${GATE[$i]} ran, but its verdict is unknown: the command's exit status is not its own; ${where}."
+  else
+    line="[gate-record] ${GATE[$i]} exited ${status}; ${where}."
+  fi
   case $signal in
     contradiction)
       line="$line CONTRADICTION: the same gate over the same artefact and the same tree digest recorded ok=${pok}"
