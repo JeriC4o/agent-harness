@@ -43,6 +43,7 @@ check "  and stays silent" "$out" ""
 MANAGED=$(mktemp -d); git -C "$MANAGED" init -q -b main
 git -C "$MANAGED" -c user.email=t@t -c user.name=t commit -q --allow-empty -m x
 mkdir -p "$MANAGED/ai-docs"
+printf '## VCS\n\n| Setting | Value |\n|---|---|\n| Default branch | `main` |\n' > "$MANAGED/AGENTS.md"
 out=$(cd "$MANAGED" && CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" CLAUDE_PROJECT_DIR="$MANAGED" \
       bash -c "$cmd" <<< '{"tool_input":{"command":"git commit -m x"}}' 2>&1); rc=$?
 check "branch-protection still blocks in a managed repo" "$rc" "2"

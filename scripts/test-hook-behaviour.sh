@@ -118,7 +118,7 @@ setup_project(){
            "$PROJ/.claude/skills/deploy" "$PROJ/agents" "$PROJ/rules" \
            "$PROJ/my-agents" "$PROJ/sub-agents" "$PROJ/src/docs" \
            "$PROJ/node_modules/x/docs" "$PROJ/vendor/scripts"
-  : > "$PROJ/AGENTS.md"
+  printf '## VCS\n\n| Setting | Value |\n|---|---|\n| Default branch | `main` |\n' > "$PROJ/AGENTS.md"
   : > "$PROJ/.claude/skills/deploy/SKILL.md"
   # The deployed-config search guard reads its gated file class from the
   # project profile rather than carrying one. A fixture with no declaration
@@ -199,6 +199,7 @@ PostToolUseFailure|Bash|0|gate_fail|jq|[gate-record] scripts/test-thing.sh exite
 # loop-index.sh emits TWICE and its stderr line is the half its own comment
 # calls load-bearing, so it carries a second marker row of its own.
 EXTRA_MARKER='[loop-index] loop: '
+BP_NOTICE='[branch-protection] No default branch is known here'
 
 LEDGER="${WORK}/loops"
 GLOSSARY_FIXTURE="${WORK}/glossary.md"
@@ -415,9 +416,9 @@ printf '\n== AC15a: the markers are pairwise disjoint over the distinguishable c
 # separated by their selection key instead; loop-index.sh contributes both of
 # its emissions.
 MARKERS=$(printf '%s\n' "$TABLE" | awk -F'|' '{print $NF}' | grep -v '^$')
-MARKERS=$(printf '%s\n%s' "$MARKERS" "$EXTRA_MARKER" | sort -u)
+MARKERS=$(printf '%s\n%s\n%s' "$MARKERS" "$EXTRA_MARKER" "$BP_NOTICE" | sort -u)
 MCOUNT=$(printf '%s\n' "$MARKERS" | wc -l | tr -d ' ')
-check "distinct marker strings in the table" "$MCOUNT" "29"
+check "distinct marker strings in the table" "$MCOUNT" "30"
 clash=0
 while IFS= read -r a; do
   while IFS= read -r b; do
@@ -1244,6 +1245,134 @@ if [ "$DEG_COLON" = "$BP_CMD" ]; then bad "the colon-leg degradation changed not
     "$(bp_verdict 'git push origin :feature-x' "$DEG_COLON")" "pass"
 fi
 
+has(){ case "$2" in *"$3"*) ok "$1" ;; *) bad "$1 -- expected [$3] in [$2]" ;; esac; }
+gitc(){ git -C "$1" -c user.email=t@t -c user.name=t "${@:2}"; }
+fx_repo(){ # <dir> <first branch> [Default branch value]
+  git init -q -b "$2" "$1"
+  mkdir -p "$1/ai-docs"
+  [ -z "${3:-}" ] || printf '## VCS\n\n| Setting | Value |\n|---|---|\n| Default branch | %s |\n' "$3" > "$1/AGENTS.md"
+  git -C "$1" add -A
+  gitc "$1" commit -q --allow-empty -m x
+}
+
+printf '\n== branch protection: the profile'"'"'s default branch, and the remote'"'"'s record ==\n'
+# CLAUDE_PROJECT_DIR is the fixture, so the guard judges the fixture rather than
+# whatever project the suite itself runs in.
+bp_in(){ # <dir> <command> -> BLOCK | pass; the hook's streams in bpn.out and bpn.err
+  jq -nc --arg c "$2" '{tool_input:{command:$c}}' > "${WORK}/bpn.json"
+  ( cd "$1" && CLAUDE_PLUGIN_ROOT="$ROOT" CLAUDE_PROJECT_DIR="$1" bash -c "$BP_CMD" ) \
+    < "${WORK}/bpn.json" > "${WORK}/bpn.out" 2> "${WORK}/bpn.err"
+  if [ "$?" -eq 0 ]; then printf 'pass'; else printf 'BLOCK'; fi
+}
+
+fx_repo "${WORK}/bp-seed" trunk '`trunk`'
+git init -q --bare "${WORK}/bp.git"
+git -C "${WORK}/bp-seed" push -q "${WORK}/bp.git" trunk 2>/dev/null
+BPC="${WORK}/bp-single"
+git clone -q --single-branch -b trunk "file://${WORK}/bp.git" "$BPC" 2>/dev/null
+git -C "$BPC" symbolic-ref --delete refs/remotes/origin/HEAD 2>/dev/null
+check "control: the single-branch clone holds no remote record" \
+  "$(git -C "$BPC" symbolic-ref -q refs/remotes/origin/HEAD)" ""
+check "a single-branch clone whose profile names trunk: a commit on trunk is refused" \
+  "$(bp_in "$BPC" 'git commit -m x')" "BLOCK"
+anchored "  naming trunk" "${WORK}/bpn.err" "BLOCKED: git commit/push on trunk "
+check "  and so is a push" "$(bp_in "$BPC" 'git push')" "BLOCK"
+git -C "$BPC" checkout -q -b feature
+check "  on another branch, a commit goes through" "$(bp_in "$BPC" 'git commit -m x')" "pass"
+
+BPR="${WORK}/bp-record"
+fx_repo "$BPR" main '`main`'
+git -C "$BPR" branch -q trunk
+git -C "$BPR" update-ref refs/remotes/origin/trunk HEAD
+git -C "$BPR" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
+check "the profile at main, the record at trunk: a commit on main is refused" \
+  "$(bp_in "$BPR" 'git commit -m x')" "BLOCK"
+anchored "  naming main" "${WORK}/bpn.err" "BLOCKED: git commit/push on main "
+check "  deleting the record's branch from main is refused" \
+  "$(bp_in "$BPR" 'git push origin --delete trunk')" "BLOCK"
+check "  deleting another branch from main is permitted" \
+  "$(bp_in "$BPR" 'git push origin --delete feature-x')" "pass"
+git -C "$BPR" checkout -q trunk
+check "  a commit on trunk, the record's branch, is refused" "$(bp_in "$BPR" 'git commit -m x')" "BLOCK"
+check "  deleting the profile's branch from trunk is refused" \
+  "$(bp_in "$BPR" 'git push origin --delete main')" "BLOCK"
+git -C "$BPR" checkout -q -b feature
+check "  a commit on a third branch goes through" "$(bp_in "$BPR" 'git commit -m x')" "pass"
+git -C "$BPR" checkout -q --detach
+check "  and so does one on a detached head" "$(bp_in "$BPR" 'git commit -m x')" "pass"
+
+BPN="${WORK}/bp-none"
+fx_repo "$BPN" main
+check "control: the profile names no default branch" "$(bash "${ROOT}/hooks/lib/default-branch.sh" "$BPN")" ""
+check "neither names one: a commit on main goes through" "$(bp_in "$BPN" 'git commit -m x')" "pass"
+ntc=$(jq -r '.systemMessage // empty' "${WORK}/bpn.out" 2>/dev/null)
+case "$ntc" in
+  "$BP_NOTICE"*) ok "  with a notice shown to the person" ;;
+  *) bad "  with a notice shown to the person (got [${ntc}])" ;;
+esac
+has   "  saying how to name the branch" "$ntc" "Default branch"
+check "  and no permission decision" "$(jq -c '.hookSpecificOutput // empty' "${WORK}/bpn.out" 2>/dev/null)" ""
+check "  and nothing on stderr" "$(cat "${WORK}/bpn.err")" ""
+check "  a push goes through the same way" "$(bp_in "$BPN" 'git push')" "pass"
+check "a command that is no commit or push gets no notice" "$(bp_in "$BPN" 'git status')" "pass"
+check "  and prints nothing" "$(cat "${WORK}/bpn.out" "${WORK}/bpn.err")" ""
+
+printf '\n== the diff-range guard: its base, and only a read that succeeded ==\n'
+DR_CMD=$(cmd_of PreToolUse Bash 4)
+dr_in(){ # <dir> <command> -> BLOCK | pass; the hook's stderr in dr.err
+  jq -nc --arg c "$2" '{tool_input:{command:$c}}' > "${WORK}/dr.json"
+  ( cd "$1" && CLAUDE_PLUGIN_ROOT="$ROOT" CLAUDE_PROJECT_DIR="$1" bash -c "$DR_CMD" ) \
+    < "${WORK}/dr.json" > "${WORK}/dr.out" 2> "${WORK}/dr.err"
+  if [ "$?" -eq 0 ]; then printf 'pass'; else printf 'BLOCK'; fi
+}
+
+fx_repo "${WORK}/dr-seed" main '`main`'
+git init -q --bare "${WORK}/dr.git"
+git -C "${WORK}/dr-seed" push -q "${WORK}/dr.git" main 2>/dev/null
+DRC="${WORK}/dr-clone"
+git clone -q "file://${WORK}/dr.git" "$DRC" 2>/dev/null
+gitc "$DRC" checkout -q -b feature
+gitc "$DRC" commit -q --allow-empty -m ahead
+git -C "$DRC" branch -q -D main
+check "control: the clone has origin/main and no local main" \
+  "$(git -C "$DRC" rev-parse -q --verify refs/heads/main)$(git -C "$DRC" rev-parse -q --verify refs/remotes/origin/main >/dev/null && printf here)" "here"
+check "only origin/main: a three-dot diff of a branch with commits ahead passes" \
+  "$(dr_in "$DRC" 'git diff origin/main...HEAD')" "pass"
+git -C "$DRC" checkout -q --no-track -b level origin/main
+check "  a branch with none ahead is refused" "$(dr_in "$DRC" 'git diff origin/main...HEAD')" "BLOCK"
+has   "  naming the base as it resolved" "$(cat "${WORK}/dr.err")" "no commits ahead of origin/main"
+
+DRK="${WORK}/dr-copy"
+fx_repo "${WORK}/dr-wc" main '`main`'
+gitc "${WORK}/dr-wc" checkout -q -b feature
+gitc "${WORK}/dr-wc" commit -q --allow-empty -m ahead
+git clone -q "${WORK}/dr-wc" "$DRK" 2>/dev/null
+check "control: a clone of a working copy records that copy's branch" \
+  "$(git -C "$DRK" symbolic-ref -q --short refs/remotes/origin/HEAD)" "origin/feature"
+check "  there, the profile's main is the base: a branch ahead of it passes" \
+  "$(dr_in "$DRK" 'git diff origin/main...HEAD')" "pass"
+
+DRT="${WORK}/dr-trunk"
+fx_repo "$DRT" trunk '`trunk`'
+gitc "$DRT" checkout -q -b feature
+gitc "$DRT" commit -q --allow-empty -m ahead
+check "the profile names trunk and no main exists: a branch ahead of trunk passes" \
+  "$(dr_in "$DRT" 'git diff trunk...HEAD')" "pass"
+git -C "$DRT" checkout -q -b level trunk
+check "  one level with trunk is refused" "$(dr_in "$DRT" 'git diff trunk...HEAD')" "BLOCK"
+
+DRN="${WORK}/dr-none"
+fx_repo "$DRN" trunk
+check "a base that resolves nowhere: silent, never 'no commits ahead'" "$(dr_in "$DRN" 'git diff main...HEAD')" "pass"
+check "  and says nothing" "$(cat "${WORK}/dr.err")" ""
+
+DRU="${WORK}/dr-unborn"
+fx_repo "$DRU" main '`main`'
+git -C "$DRU" checkout -q --orphan fresh
+check "a read of history that fails, on a branch with no commit: silent, never 'no commits ahead'" \
+  "$(dr_in "$DRU" 'git diff main...HEAD')" "pass"
+check "  and says nothing" "$(cat "${WORK}/dr.err")" ""
+
 
 printf '\n== the deployed-config search guard: the class is the project profile, not the guard ==\n'
 # The trigger row above proves the guard fires on the class the fixture
@@ -1254,10 +1383,12 @@ printf '\n== the deployed-config search guard: the class is the project profile,
 # THE INDEX IS THE SELECTOR. Every row of the trigger table, and every deep leg
 # in this file, reaches its hook by ordinal within the matcher group -- so a
 # hook removed or reordered in the Bash matcher re-points each row after it at
-# the wrong command while the suite stays green. These four pin the Bash entries
+# the wrong command while the suite stays green. These five pin the Bash entries
 # this file selects by ordinal to a token only that entry carries.
 check "Bash entry 0 is still the branch guard the BP_CMD legs degrade" \
   "$(cmd_of PreToolUse Bash 0 | grep -c 'BLOCKED: git commit/push on')" "1"
+check "Bash entry 4 is still the diff-range guard the DR_CMD legs run" \
+  "$(cmd_of PreToolUse Bash 4 | grep -c 'BLOCKED: `git diff <base>...HEAD`')" "1"
 check "Bash entry 5 is still the deployed-config search guard" \
   "$(cmd_of PreToolUse Bash 5 | grep -c 'deployed-config-guard\.sh')" "1"
 check "Bash entry 6 is still the result-masking guard the GATE_CMD legs degrade" \
