@@ -27,7 +27,7 @@ D="${W}/d"
 g() { git -C "$1" -c user.email=t@t -c user.name=t "${@:2}"; }
 run() { OUT=$("${C}/scripts/check-release.sh" "$@" 2>&1); RC=$?; }
 version() { printf '{ "name": "x", "version": "%s" }\n' "$2" > "$1/.claude-plugin/plugin.json"; }
-profile() { printf '| Setting | Value |\n|---|---|\n| Default branch | %s |\n' "$2" > "$1/AGENTS.md"; }
+profile() { printf '# Profile\n\n## VCS\n\n| Setting | Value |\n|---|---|\n| Default branch | %s |\n' "$2" > "$1/AGENTS.md"; }
 snap() { git -C "${1:-$C}" for-each-ref; (cd "${1:-$C}/.git" && find . | sort); }
 reset_c() { g "$C" reset -q; g "$C" checkout -q -- .; g "$C" clean -qfd; }
 tip_with() {
@@ -65,8 +65,18 @@ profile "$C" '`%DEFAULT_BRANCH%`'
 check "a placeholder names none" "$(reader "$C")" ""
 profile "$C" '`-x`'
 check "a value git would take for an option names none" "$(reader "$C")" ""
-printf '```\n| Default branch | `trunk` |\n```\n' > "${C}/AGENTS.md"
+printf '## VCS\n\n```\n| Default branch | `trunk` |\n```\n' > "${C}/AGENTS.md"
 check "a row inside a code fence names none" "$(reader "$C")" ""
+printf '## Build & Test\n\n| Default branch | `trunk` |\n\n## VCS\n\n| Default branch | `main` |\n' > "${C}/AGENTS.md"
+check "the row in § VCS is read, not an earlier one outside it" "$(reader "$C")" "main"
+printf '## Build & Test\n\n| Default branch | `trunk` |\n\n## VCS\n\n| Setting | Value |\n' > "${C}/AGENTS.md"
+check "a row outside § VCS names none" "$(reader "$C")" ""
+printf '## VCS\n\n| Setting | Value |\n\n## Later\n\n| Default branch | `trunk` |\n' > "${C}/AGENTS.md"
+check "  nor does one in a section after it" "$(reader "$C")" ""
+printf '## VCS\n\n### Branches\n\n| Default branch | `trunk` |\n' > "${C}/AGENTS.md"
+check "a row under a subheading of § VCS is read" "$(reader "$C")" "trunk"
+printf '```\n## VCS\n```\n\n| Default branch | `trunk` |\n' > "${C}/AGENTS.md"
+check "a § VCS heading inside a code fence opens no section" "$(reader "$C")" ""
 printf '# Profile\n' > "${C}/AGENTS.md"
 check "no row names none" "$(reader "$C")" ""
 rm "${C}/AGENTS.md"
@@ -211,6 +221,25 @@ run origin/main
 check "a shipped file moved out of what ships, no raise: refused" "$RC" "1"
 has   "  naming the path it left" "$OUT" "skills/a.md"
 reset_c
+g "$C" checkout -q -b work
+printf 'committed\n' > "${C}/skills/committed.md"; g "$C" add skills/committed.md; g "$C" commit -qm shipped
+if [ "$(git -C "$C" merge-base origin/main HEAD)" != "$(git -C "$C" rev-parse origin/main)" ]; then
+  ok "control: the base has moved on past the fork point"
+else bad "control: origin/main is the fork point, so the legs below measure nothing"; fi
+check "  control: nothing uncommitted" "$(git -C "$C" status --porcelain)" ""
+run origin/main
+check "a shipped change COMMITTED since the fork point, version below the tip's: refused" "$RC" "1"
+has   "  naming the file" "$OUT" "skills/committed.md"
+hasnt "  and not the base's own change" "$OUT" "skills/a.md"
+version "$C" 1.0.1; g "$C" commit -qam equal
+run origin/main
+check "  at the tip's version, committed: refused" "$RC" "1"
+has   "  as unchanged" "$OUT" "still 1.0.1"
+version "$C" 1.0.2; g "$C" commit -qam above
+run origin/main
+check "  above it, committed: fine" "$RC" "0"
+has   "  naming both versions" "$OUT" "1.0.1 -> 1.0.2"
+g "$C" checkout -q main; g "$C" branch -q -D work
 
 printf '\n== versions compare field by field, as numbers ==\n'
 printf 'seven\n' > "${C}/skills/a.md"
@@ -257,6 +286,11 @@ check "  and nothing was fetched" "$(snap)" "$BEFORE"
 OUT=$("${C}/scripts/ref-current.sh" "$C" "$SIDE"); RC=$?
 check "the currency helper refuses that commit too, instead of reading it as given" "$RC" "2"
 has   "  saying it is not in this clone" "$OUT" "not a commit in this clone"
+has   "  and naming the fetch that brings it" "$OUT" "git fetch origin ${SIDE}"
+git init -q -b main "${W}/lone"; g "${W}/lone" commit -q --allow-empty -m lone
+OUT=$("${C}/scripts/ref-current.sh" "${W}/lone" "$SIDE"); RC=$?
+check "  in a clone with no remote: refused" "$RC" "2"
+hasnt "  naming no fetch, there being none to run" "$OUT" "git fetch"
 g "$C" fetch -q origin "$SIDE" 2>/dev/null
 run "$SIDE"
 check "  after the named fetch, a verdict" "$RC" "0"

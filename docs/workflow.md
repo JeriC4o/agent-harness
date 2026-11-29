@@ -434,8 +434,9 @@ commits down to a depth only. A read that walks past it answers as though the mi
 existed — no freeze, not merged, nothing since a recorded commit, a recorded commit rewritten — and an
 answer from inside the depth is no better, because nothing tells the reader which case it is in.
 `${CLAUDE_PLUGIN_ROOT}/scripts/full-history.sh <path>` asks version control whether the repository holding
-`<path>` is a shallow clone: with full history it exits `0` and prints nothing; shallow, or where version
-control cannot say, it exits `2` with one line naming `git fetch --unshallow`. It never exits `1`, and it
+`<path>` is a shallow clone: with full history it exits `0` and prints nothing; shallow, it exits `2` with
+one line naming `git fetch --unshallow`; where version control cannot say, it exits `2` with one line naming
+the reason and no fetch, since none would cure it. It never exits `1`, and it
 judges the path it is given, never the folder it sits in, since a project runs it from the plugin's
 installed copy, which has no history of its own.
 
@@ -447,8 +448,8 @@ recent activity, a three-dot diff — and before every plan freeze is committed,
 recorded in a shallow clone**. A read of the head commit alone, its id or its tree, walks no history and
 runs none.
 
-**Its exit `2` is a could-not-run, never an answer.** Stop, run the fetch its line names, and run the step
-again. Nothing is computed from the cut history in between, and no absence read from it — no freeze, not
+**Its exit `2` is a could-not-run, never an answer.** Stop, cure what its line names — the fetch, in a
+shallow clone — and run the step again. Nothing is computed from the cut history in between, and no absence read from it — no freeze, not
 merged, nothing ahead — is reported or recorded.
 
 ## The plan freeze

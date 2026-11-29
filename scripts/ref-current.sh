@@ -40,9 +40,22 @@ full=$(git -C "$dir" rev-parse --symbolic-full-name "$ref" 2>/dev/null) \
 case $full in
   refs/remotes/*) ;;
   *)
-    git -C "$dir" rev-parse --verify --quiet "${ref}^{commit}" >/dev/null \
-      || cannot "${ref} is not a commit in this clone, so it cannot be read as given -- fetch it, or pass a commit id this clone holds"
-    exit 0 ;;
+    git -C "$dir" rev-parse --verify --quiet "${ref}^{commit}" >/dev/null && exit 0
+    # Only a full id can be fetched by id; any other name is no commit to fetch.
+    case $ref in
+      *[!0-9a-f]*) ;;
+      *)
+        if [ ${#ref} -eq 40 ] || [ ${#ref} -eq 64 ]; then
+          remotes=$(git -C "$dir" remote 2>/dev/null)
+          case $'\n'"$remotes"$'\n' in
+            *$'\n'origin$'\n'*) from=origin ;;
+            *) case $remotes in ''|*$'\n'*) from='<remote>' ;; *) from=$remotes ;; esac ;;
+          esac
+          [ -n "$remotes" ] \
+            && cannot "${ref} is not a commit in this clone, so it cannot be read as given -- run: git fetch ${from} ${ref}"
+        fi ;;
+    esac
+    cannot "${ref} is not a commit in this clone, so it cannot be read as given -- pass a branch, or a commit id this clone holds" ;;
 esac
 
 # Reverse-map the fetch refspecs rather than split the name at its first `/`:

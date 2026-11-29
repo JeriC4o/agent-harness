@@ -9,10 +9,13 @@ set -u
 
 top=$(git -C "${1:-.}" rev-parse --show-toplevel 2>/dev/null) || exit 0
 [ -r "${top}/AGENTS.md" ] || exit 0
+# Only the row in the § VCS table counts: the section runs from its `## VCS`
+# heading to the next heading of level one or two.
 name=$(LC_ALL=C awk '
   /^[ \t]*```/ { f = !f; next }
   f { next }
-  /^[ \t]*\|[ \t]*Default branch[ \t]*\|/ {
+  /^##?[ \t]/ { v = ($0 ~ /^##[ \t]+VCS[ \t]*$/); next }
+  v && /^[ \t]*\|[ \t]*Default branch[ \t]*\|/ {
     s = $0
     sub(/^[ \t]*\|[ \t]*Default branch[ \t]*\|/, "", s)
     sub(/\|.*/, "", s)
