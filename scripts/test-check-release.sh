@@ -295,6 +295,14 @@ has   "  naming the commit and the fetch that brings it" "$OUT" "git fetch origi
 hasnt "  never no bump needed" "$OUT" "no bump needed"
 hasnt "  nor a first release" "$OUT" "first release"
 check "  and nothing was fetched" "$(snap)" "$BEFORE"
+run deadbeef
+check "an abbreviated id the clone lacks cannot run" "$RC" "2"
+check "  saying to pass a branch, or a commit id this clone holds" "$OUT" \
+  "check-release: base deadbeef is not a commit in this clone -- pass a branch, or a commit id this clone holds"
+run no-such-branch
+check "a name that is no commit cannot run" "$RC" "2"
+check "  with the same hint" "$OUT" \
+  "check-release: base no-such-branch is not a commit in this clone -- pass a branch, or a commit id this clone holds"
 OUT=$("${C}/scripts/ref-current.sh" "$C" "$SIDE"); RC=$?
 check "the currency helper refuses that commit too, instead of reading it as given" "$RC" "2"
 has   "  saying it is not in this clone" "$OUT" "not a commit in this clone"
@@ -450,6 +458,31 @@ OUT=$("${PS}/scripts/check-release.sh" "$TIPID" 2>&1); RC=$?
 check "  several remotes, none of them origin: cannot run" "$RC" "2"
 has   "  naming the fetch with a placeholder for the remote" "$OUT" "git fetch --refetch --no-filter <remote> ${TIPID}"
 mv "${W}/b.away" "${W}/b.git"
+# A remote that advertises the branch and holds none of its objects: the
+# currency read is answered, and the object the clone lacks cannot be fetched.
+HOL="${W}/hollow.git"
+git init -q --bare -b main "$HOL"
+printf '%s\n' "$TIPID" > "${HOL}/refs/heads/main"
+check "  control: the hollow remote advertises main at the clone's origin/main" \
+  "$(git ls-remote "file://${HOL}" refs/heads/main | awk '{ print $1 }')" "$TIPID"
+git -C "$P" remote set-url origin "file://${HOL}"
+BEFORE=$(snap "$P")
+OUT=$("${P}/scripts/check-release.sh" 2>&1); RC=$?
+check "the default base origin/main, its manifest one the remote cannot hand over: cannot run" "$RC" "2"
+has   "  naming the missing object" "$OUT" "$BLOB"
+has   "  and the fetch that brings it, naming the branch, not the ref" "$OUT" \
+  "git fetch --refetch --no-filter origin main"
+hasnt "  never a first release" "$OUT" "first release"
+OUT=$("${P}/scripts/check-release.sh" origin/main 2>&1); RC=$?
+check "  origin/main passed as the base: cannot run" "$RC" "2"
+has   "  naming the same fetch" "$OUT" "git fetch --refetch --no-filter origin main"
+check "  and nothing was fetched" "$(snap "$P")" "$BEFORE"
+git -C "$P" remote set-url origin "file://${W}/b.git"
+PB="${W}/pb"; cp -R "$P" "$PB"
+git -C "$PB" fetch -q --refetch --no-filter origin main 2>/dev/null
+git -C "$PB" remote set-url origin "file://${HOL}"
+OUT=$("${PB}/scripts/check-release.sh" 2>&1); RC=$?
+check "  after the named fetch, a verdict from the clone's own objects" "$RC" "1"
 git -C "$P" fetch -q --refetch --no-filter origin "$TIPID" 2>/dev/null
 OUT=$("${P}/scripts/check-release.sh" "$TIPID" 2>&1); RC=$?
 check "  after the named fetch, a verdict" "$RC" "1"

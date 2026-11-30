@@ -104,6 +104,22 @@ case $TIPS in
 esac
 FREEZE=$TIPS
 
+promisor() { [ "$(git -C "$TOP" config --bool --get "remote.$1.promisor" 2>/dev/null)" = true ]; }
+
+# A partial clone fetches a missing object on demand; when that fails, the cure
+# is a fetch, named and never run, from the remote the release check names.
+partial_fix() {
+  local from part='' r
+  from=$(bash "$HERE/ref-current.sh" --id-remote "$TOP") || from=
+  case $from in
+    '') ;;
+    '<remote>') for r in $(git -C "$TOP" remote 2>/dev/null); do promisor "$r" && part=1; done ;;
+    *) promisor "$from" && part=1 ;;
+  esac
+  [ -z "$part" ] \
+    || printf '; this partial clone lacks an object it needs -- run: git fetch --refetch --no-filter %s %s' "$from" "$FREEZE"
+}
+
 # The plan moves into the archive after it is frozen, and that move must read as
 # no change, so the document's path at the freeze is not assumed to be today's:
 # today's is tried first, then its file name anywhere under the plans directory.
@@ -115,8 +131,9 @@ frozen_path() {
     printf '%s' "${prefix}${name}"
     return 0
   fi
-  hits=$(git -C "$TOP" ls-tree -r --name-only "$FREEZE" -- "$PLANS_DIR" \
-         | LC_ALL=C awk -v want="$name" '{ n = split($0, P, "/"); if (P[n] == want) print }')
+  git -C "$TOP" ls-tree -r --name-only "$FREEZE" -- "$PLANS_DIR" > "$T/tree" 2> "$T/err" \
+    || cannot "cannot list ${PLANS_DIR} at ${FREEZE}: $(awk 'NF { l = $0 } END { print l }' "$T/err")$(partial_fix)"
+  hits=$(LC_ALL=C awk -v want="$name" '{ n = split($0, P, "/"); if (P[n] == want) print }' "$T/tree")
   case $hits in
     '') cannot "the freeze ${FREEZE} holds no ${name}" ;;
     *$'\n'*) cannot "the freeze ${FREEZE} holds ${name} at more than one path under ${PLANS_DIR}" ;;
@@ -130,14 +147,14 @@ case $VERB in
     ;;
   show)
     fp=$(frozen_path "$1") || exit 2
-    git -C "$TOP" cat-file blob "${FREEZE}:${fp}" || cannot "cannot read ${fp} at ${FREEZE}"
+    git -C "$TOP" cat-file blob "${FREEZE}:${fp}" || cannot "cannot read ${fp} at ${FREEZE}$(partial_fix)"
     ;;
   diff)
     compared=0; changed=0
     for doc in "$@"; do
       fp=$(frozen_path "$doc") || { printf '%s\n' "$fp"; exit 2; }
       git -C "$TOP" cat-file blob "${FREEZE}:${fp}" > "$T/frozen" \
-        || cannot "cannot read ${fp} at ${FREEZE}"
+        || cannot "cannot read ${fp} at ${FREEZE}$(partial_fix)"
       diff -u -L "${fp} (freeze ${FREEZE})" -L "$doc" "$T/frozen" "$doc"
       rc=$?
       case $rc in

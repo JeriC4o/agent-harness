@@ -1400,10 +1400,15 @@ case "$ntc" in
   "$BP_NOTICE"*) ok "  with a notice shown to the person" ;;
   *) bad "  with a notice shown to the person (got [${ntc}])" ;;
 esac
-has   "  saying how to name the branch" "$ntc" "Default branch"
+has   "  naming the profile row it read" "$ntc" "Default branch"
+has   "  saying the command was not checked against one" "$ntc" \
+  "so this commit or push was not checked against one."
+has   "  and how to name the branch" "$ntc" \
+  "Name the branch on that row, or point origin/HEAD at it: git remote set-head origin <branch>."
 check "  and no permission decision" "$(jq -c '.hookSpecificOutput // empty' "${WORK}/bpn.out" 2>/dev/null)" ""
 check "  and nothing on stderr" "$(cat "${WORK}/bpn.err")" ""
 check "  a push goes through the same way" "$(bp_in "$BPN" 'git push')" "pass"
+check "  with the same notice" "$(jq -r '.systemMessage // empty' "${WORK}/bpn.out" 2>/dev/null)" "$ntc"
 check "a command that is no commit or push gets no notice" "$(bp_in "$BPN" 'git status')" "pass"
 check "  and prints nothing" "$(cat "${WORK}/bpn.out" "${WORK}/bpn.err")" ""
 

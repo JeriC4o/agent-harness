@@ -15,7 +15,8 @@ trap 'rm -rf "$D"' EXIT
 
 P="$D/plugin"
 mkdir -p "$P/scripts" "$P/agents"
-cp "$HERE/checklist-ledger.sh" "$HERE/tree-digest.sh" "$HERE/plan-freeze.sh" "$HERE/full-history.sh" "$P/scripts/"
+cp "$HERE/checklist-ledger.sh" "$HERE/tree-digest.sh" "$HERE/plan-freeze.sh" "$HERE/full-history.sh" \
+  "$HERE/ref-current.sh" "$P/scripts/"
 cat > "$P/agents/self-review.md" <<'EOF'
 # Reviewer
 ## Checklist
@@ -384,6 +385,22 @@ BASE=$FULL_BASE
 out=$(seal 2>&1); rc=$?
 same "a ledger base beyond the depth is the shallow refusal, not a refusal of the ledger" "$rc" 2
 hasnt "  never saying the base is no commit" "$out" "is not a commit"
+
+printf '\n== a partial clone that cannot fetch the frozen text ==\n'
+cd "$R2" || exit 2
+RF=$(git rev-parse HEAD)
+printf '# Design\nItem one, corrected after the freeze.\n' > "$AD"
+git commit -q -am 'correct after the freeze'
+git config uploadpack.allowFilter true
+PC="$D/partial-repo"
+git clone -q --filter=blob:none "file://$R2" "$PC" 2>/dev/null
+mv "$R2" "$D/frozen-away"
+cd "$PC" || exit 2
+: > progress.md; round 1
+out=$(plan --frozen "$AD" 2>&1); rc=$?
+same "plan over a frozen text the partial clone lacks exits 2" "$rc" 2
+has "  naming the fetch that brings the freeze" "$out" "git fetch --refetch --no-filter origin ${RF}"
+mv "$D/frozen-away" "$R2"
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -20,9 +20,10 @@ HERE=$(cd -- "$(dirname -- "$0")" && pwd)
 CHECK="${HERE}/check-plan-convergence.sh"
 ROOT=$(cd -- "${HERE}/.." && pwd)
 
-PASS=0; FAIL=0
+PASS=0; FAIL=0; CANNOT=0
 ok()   { PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 bad()  { FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$1"; }
+cannot() { CANNOT=$((CANNOT+1)); printf '  COULD NOT RUN %s\n' "$1"; }
 has()  { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1 -- expected [$3]" ;; esac; }
 hasnt(){ case "$2" in *"$3"*) bad "$1 -- unexpected [$3]" ;; *) ok "$1" ;; esac; }
 check(){ if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (want [$3], got [$2])"; fi; }
@@ -791,12 +792,16 @@ check "a record of accounted positions present and unstaged in the project -> rc
 has "  and names the record" "$out" 'positional-references.baseline is the comparand'
 git -C "$J" add ai-docs/fixtures/positional-references.baseline >/dev/null 2>&1
 chmod 000 "$XBASE"
-# Asserted, not assumed: a privileged user reads a mode-000 file, and the leg
+# Asserted, not assumed: a privileged user reads a mode-000 file, and the legs
 # would then measure a readable record under this label.
-[ -r "$XBASE" ] && bad "the record was made unreadable" || ok "the record was made unreadable"
-out=$(xrun); rc=$?
-check "a record of accounted positions present and unreadable -> rc 2" "$rc" "2"
-has "  and names the record" "$out" 'positional-references.baseline'
+if [ -r "$XBASE" ]; then
+  cannot "precondition: a mode-000 record is still readable here, so the unreadable-record legs cannot run"
+else
+  ok "precondition: the record was made unreadable"
+  out=$(xrun); rc=$?
+  check "a record of accounted positions present and unreadable -> rc 2" "$rc" "2"
+  has "  and names the record" "$out" 'positional-references.baseline'
+fi
 chmod 644 "$XBASE"
 
 : > "$J/docs/note.md"
@@ -904,5 +909,6 @@ else
   ok "no active plan in this tree, so there is nothing to examine"
 fi
 
-printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
-[ "$FAIL" -eq 0 ]
+printf '\n%s passed, %s failed, %s could not run\n' "$PASS" "$FAIL" "$CANNOT"
+[ "$FAIL" -eq 0 ] || exit 1
+[ "$CANNOT" -eq 0 ] || exit 2

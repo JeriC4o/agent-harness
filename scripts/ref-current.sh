@@ -13,7 +13,7 @@
 #       nothing when there is none. The refusal below names the same one.
 #
 # Used by: check-release.sh (its base, and the remote its partial-clone remedy
-# names).
+# names) and plan-freeze.sh (the remote its partial-clone remedy names).
 #
 # A remote-tracking ref that RESOLVES is only the last fetch's copy, so a
 # caller that skipped the fetch would read an old tree and report on it. Only

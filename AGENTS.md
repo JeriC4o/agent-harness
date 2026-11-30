@@ -219,12 +219,13 @@ at that heading.
 | `README.md` | `readme-update` |
 | `docs/plan-invariants.md`, any instruction file on the surfaces it examines, `hooks/lib/plan-invariants-guard.sh` | `plan-invariants` |
 | `AGENTS.md` § Build & Test, or a `test-*.sh` added or removed | `gate-inventory`, `scripts/test-run-checks.sh` |
-| `hooks/lib/test-gate-record.sh`, `hooks/lib/test-ledger-write.sh`, `hooks/lib/test-loop-agent-mark.sh`, `hooks/lib/test-loop-index.sh`, `hooks/lib/test-loop-verdict.sh`, `scripts/test-plan-archive.sh`, `scripts/test-hook-behaviour.sh`, `skills/task/scripts/test-check-fix-plan.sh` — the suites whose exit lines it reads, all but the last of which it runs where a leg cannot run | `scripts/test-run-checks.sh` |
+| `hooks/lib/test-gate-record.sh`, `hooks/lib/test-ledger-write.sh`, `hooks/lib/test-loop-agent-mark.sh`, `hooks/lib/test-loop-index.sh`, `hooks/lib/test-loop-verdict.sh`, `scripts/test-plan-archive.sh`, `scripts/test-hook-behaviour.sh`, `scripts/test-check-plan-convergence.sh`, `skills/task/scripts/test-check-fix-plan.sh` — the suites whose exit lines it reads, all but the last of which it runs where a leg cannot run | `scripts/test-run-checks.sh` |
 | `hooks/lib/loop-*`, `scripts/bin-of.jq`, `ai-docs/fixtures/loop-corpus/` | `scripts/test-loop-grid.sh`, `scripts/test-loop-corpus.sh` |
 | `scripts/tree-digest.sh` | `scripts/test-checklist-ledger.sh`, `hooks/lib/test-gate-record.sh` |
 | `scripts/plan-freeze.sh` | `scripts/test-checklist-ledger.sh` |
 | `scripts/full-history.sh` | `scripts/test-plan-freeze.sh`, `scripts/test-checklist-ledger.sh`, `scripts/test-check-release.sh` |
 | `scripts/ref-current.sh`, `hooks/lib/default-branch.sh` | `scripts/test-check-release.sh` |
+| `scripts/ref-current.sh` — the freeze lookup asks it which remote a fetch names | `scripts/test-plan-freeze.sh`, `scripts/test-checklist-ledger.sh` |
 | `skills/improve/SKILL.md`, `hooks/lib/default-branch.sh` | `scripts/test-fold.sh` |
 | `hooks/lib/default-branch.sh` — branch protection and the diff-range guard call it | `scripts/test-hook-behaviour.sh` |
 | `.claude/settings.json`, `templates/project/.claude/settings.json` | `scripts/test-hook-behaviour.sh` |

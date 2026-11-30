@@ -217,6 +217,51 @@ OUT=$(bash "$D/copy/scripts/plan-freeze.sh" find "$SX" 2>&1); RC=$?
 not_computed "a copy with no history of its own, on a shallow project"
 has  "  as the shallow refusal" "$OUT" "is a shallow clone"
 
+printf '\n== a partial clone that cannot fetch what the freeze holds ==\n'
+QS="$D/partial-src"
+mkdir -p "$QS/ai-docs/plans"
+git -C "$QS" init -q
+git -C "$QS" config user.email t@t
+git -C "$QS" config user.name t
+git -C "$QS" config uploadpack.allowFilter true
+printf '# Spec\n' > "$QS/ai-docs/plans/2026-05-05-v.spec.md"
+printf '# Design\n\nItem one.\n' > "$QS/ai-docs/plans/2026-05-05-v.design.md"
+git -C "$QS" add -A
+git -C "$QS" commit -q -m base
+git -C "$QS" commit -q --allow-empty -m freeze -m 'Plan-Freeze: 2026-05-05-v'
+QF=$(git -C "$QS" rev-parse HEAD)
+printf '# Design\n\nItem one, as shipped.\n' > "$QS/ai-docs/plans/2026-05-05-v.design.md"
+git -C "$QS" commit -q -am 'correct the design'
+QB="$D/partial-blob"; QT="$D/partial-tree"; QN="$D/not-partial"
+git clone -q --filter=blob:none "file://$QS" "$QB" 2>/dev/null
+git clone -q --filter=tree:0 "file://$QS" "$QT" 2>/dev/null
+git clone -q "file://$QS" "$QN" 2>/dev/null
+mv "$QS" "$D/partial-away"
+QBG="$QB/ai-docs/plans/2026-05-05-v.design.md"
+run diff "$QBG"; not_computed "a frozen text the partial clone lacks and cannot fetch"
+has  "  naming the fetch that brings the freeze" "$OUT" "git fetch --refetch --no-filter origin ${QF}"
+OUT=$(bash "$PF" show "$QBG" 2>&1 > "$D/shown"); RC=$?
+same "show of it exits 2" "$RC" 2
+has  "  naming the same fetch" "$OUT" "git fetch --refetch --no-filter origin ${QF}"
+run diff "$QT/ai-docs/plans/2026-05-05-v.design.md"; not_computed "a frozen tree the partial clone lacks and cannot fetch"
+hasnt "  never that the freeze holds no such document" "$OUT" "holds no"
+has  "  naming the same fetch" "$OUT" "git fetch --refetch --no-filter origin ${QF}"
+mv "$D/partial-away" "$QS"
+git -C "$QB" fetch -q --refetch --no-filter origin "$QF" 2>/dev/null
+mv "$QS" "$D/partial-away"
+run diff "$QBG"
+same "after the named fetch, a verdict from the clone's own objects" "$RC" 0
+has  "  reading the correction as a change" "$OUT" "verdict=changed freeze=${QF} documents=1 changed=1"
+MISSING=0123456789abcdef0123456789abcdef01234567
+QP=$(printf '100644 blob %s\t2026-05-05-v.design.md\n' "$MISSING" | git -C "$QN" mktree --missing)
+QA=$(printf '040000 tree %s\tplans\n' "$QP" | git -C "$QN" mktree)
+QR=$(printf '040000 tree %s\tai-docs\n' "$QA" | git -C "$QN" mktree)
+QM=$(git -C "$QN" -c user.email=t@t -c user.name=t commit-tree -p HEAD -m freeze -m 'Plan-Freeze: 2026-05-05-v' "$QR")
+git -C "$QN" update-ref HEAD "$QM"
+run diff "$QN/ai-docs/plans/2026-05-05-v.design.md"; not_computed "a clone that is not partial, missing the frozen text"
+has  "  naming the text it could not read" "$OUT" "cannot read ai-docs/plans/2026-05-05-v.design.md at ${QM}"
+hasnt "  and no fetch, which would not bring it" "$OUT" "git fetch"
+
 printf '\n== usage ==\n'
 run; same "no verb exits 2" "$RC" 2
 run frob "$AS"; same "an unknown verb exits 2" "$RC" 2
