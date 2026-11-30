@@ -17,7 +17,7 @@ Orchestrator for the spec-drafting interview. Drives the round loop, surfaces th
 >
 > 1. **Locate the durable-state file** — `ls ai-docs/plans/*.spec.md.state.md 2>/dev/null` (read both the matched `.state.md` AND its sibling `<spec_path>`). If exactly one in-flight artefact exists, that's the durable state. None → fresh invocation. Multiple → surface to user.
 > 2. Read it **top-to-bottom in one pass**. Recorded `round` is a cross-check, never an instruction to skip the read.
-> 3. **Re-enter this skill from the top of its body.** Resume from the round recorded in `.state.md`; do NOT restart at round 1. **Except beside a committed, clean spec** (`git status --porcelain -- <spec_path>` empty, `git log -1 -- <spec_path>` naming a commit): the approval finished, so finish Step 4's remaining acts — the cross-link comment unless the ticket already carries it, then the state file's deletion — without re-running a round.
+> 3. **Re-enter this skill from the top of its body.** Resume from the round recorded in `.state.md`; do NOT restart at round 1. **Except beside a committed, clean spec** (`git status --porcelain -- <spec_path>` empty, `git ls-tree HEAD -- <spec_path>` naming the file): the approval finished, so finish Step 4's remaining acts — the cross-link comment unless the ticket already carries it, then the state file's deletion — without re-running a round.
 >
 > See `${CLAUDE_PLUGIN_ROOT}/skills/context-reset/SKILL.md § Compaction recovery (re-entry)` for canonical rationale.
 

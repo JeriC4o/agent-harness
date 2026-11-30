@@ -46,9 +46,10 @@ set -uo pipefail
 HERE=$(cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(cd -- "${HERE}/.." && pwd -P)
 HOOKS="${ROOT}/hooks/hooks.json"
-PASS=0; FAIL=0
+PASS=0; FAIL=0; CANNOT=0
 ok()  { PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 bad() { FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$1"; }
+cannot() { CANNOT=$((CANNOT+1)); printf '  COULD NOT RUN %s\n' "$1"; }
 check(){ if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (want [$3], got [$2])"; fi; }
 
 WORK=$(mktemp -d); trap 'chmod -R u+rwX "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT INT TERM
@@ -118,7 +119,7 @@ setup_project(){
            "$PROJ/.claude/skills/deploy" "$PROJ/agents" "$PROJ/rules" \
            "$PROJ/my-agents" "$PROJ/sub-agents" "$PROJ/src/docs" \
            "$PROJ/node_modules/x/docs" "$PROJ/vendor/scripts"
-  : > "$PROJ/AGENTS.md"
+  printf '## VCS\n\n| Setting | Value |\n|---|---|\n| Default branch | `main` |\n' > "$PROJ/AGENTS.md"
   : > "$PROJ/.claude/skills/deploy/SKILL.md"
   # The deployed-config search guard reads its gated file class from the
   # project profile rather than carrying one. A fixture with no declaration
@@ -199,6 +200,7 @@ PostToolUseFailure|Bash|0|gate_fail|jq|[gate-record] scripts/test-thing.sh exite
 # loop-index.sh emits TWICE and its stderr line is the half its own comment
 # calls load-bearing, so it carries a second marker row of its own.
 EXTRA_MARKER='[loop-index] loop: '
+BP_NOTICE='[branch-protection] No default branch is known here'
 
 LEDGER="${WORK}/loops"
 GLOSSARY_FIXTURE="${WORK}/glossary.md"
@@ -415,9 +417,9 @@ printf '\n== AC15a: the markers are pairwise disjoint over the distinguishable c
 # separated by their selection key instead; loop-index.sh contributes both of
 # its emissions.
 MARKERS=$(printf '%s\n' "$TABLE" | awk -F'|' '{print $NF}' | grep -v '^$')
-MARKERS=$(printf '%s\n%s' "$MARKERS" "$EXTRA_MARKER" | sort -u)
+MARKERS=$(printf '%s\n%s\n%s' "$MARKERS" "$EXTRA_MARKER" "$BP_NOTICE" | sort -u)
 MCOUNT=$(printf '%s\n' "$MARKERS" | wc -l | tr -d ' ')
-check "distinct marker strings in the table" "$MCOUNT" "29"
+check "distinct marker strings in the table" "$MCOUNT" "30"
 clash=0
 while IFS= read -r a; do
   while IFS= read -r b; do
@@ -483,14 +485,24 @@ check "state 3 (empty string) is byte-identical to state 2" "$S3" "$S2"
 
 TGT="${FAKE}/rules/ast-index.md"
 chmod 000 "$TGT"
-[ -r "$TGT" ] && bad "state 4 precondition: the target is still readable, so this state measures nothing" \
-              || ok "state 4 precondition: the target is unreadable"
+# Run as root, a chmod 000 file stays readable: the state then cannot be built, which
+# is no finding, and every leg comparing against it cannot run either.
+S4_OK=0
+if [ -r "$TGT" ]; then
+  cannot "state 4 precondition: the target is still readable, so this state measures nothing"
+else
+  S4_OK=1; ok "state 4 precondition: the target is unreadable"
+fi
 state "CLAUDE_PLUGIN_ROOT=\"$FAKE\""
 S4=$(PRINTED)
 chmod 644 "$TGT"
-case "$S4" in *'read access to the plugin directory'*) ok "state 4 names the requirement" ;; *) bad "state 4 does not name the read requirement" ;; esac
-case "$S4" in *"$FAKE"*) ok "state 4 names the plugin directory" ;; *) bad "state 4 does not name the directory" ;; esac
-case "$S4" in *unset*|*'not set'*) bad "state 4 claims the variable is unset, which it is not" ;; *) ok "state 4 claims nothing about why" ;; esac
+if [ "$S4_OK" = 1 ]; then
+  case "$S4" in *'read access to the plugin directory'*) ok "state 4 names the requirement" ;; *) bad "state 4 does not name the read requirement" ;; esac
+  case "$S4" in *"$FAKE"*) ok "state 4 names the plugin directory" ;; *) bad "state 4 does not name the directory" ;; esac
+  case "$S4" in *unset*|*'not set'*) bad "state 4 claims the variable is unset, which it is not" ;; *) ok "state 4 claims nothing about why" ;; esac
+else
+  cannot "state 4's three legs read that state, so they cannot run either"
+fi
 
 FAKE5="${WORK}/plugin5"
 mkdir -p "${FAKE5}/hooks/lib" "${FAKE5}/rules"
@@ -498,13 +510,21 @@ cp "${ROOT}/hooks/lib/plugin-ref.sh" "${FAKE5}/hooks/lib/plugin-ref.sh"
 chmod 755 "${FAKE5}/hooks/lib/plugin-ref.sh"
 printf 'x\n' > "${FAKE5}/rules/ast-index.md"
 chmod 000 "$FAKE5"
-[ -x "$FAKE5" ] && bad "state 5 precondition: the root is still traversable" \
-                || ok "state 5 precondition: the root is not traversable"
+S5_OK=0
+if [ -x "$FAKE5" ]; then
+  cannot "state 5 precondition: the root is still traversable"
+else
+  S5_OK=1; ok "state 5 precondition: the root is not traversable"
+fi
 state "CLAUDE_PLUGIN_ROOT=\"$FAKE5\""
 S5=$(PRINTED)
 chmod 755 "$FAKE5"
-check "state 5 (root unreadable) is byte-identical to state 4 with its own root" \
-  "${S5//"$FAKE5"/R}" "${S4//"$FAKE"/R}"
+if [ "$S4_OK$S5_OK" = 11 ]; then
+  check "state 5 (root unreadable) is byte-identical to state 4 with its own root" \
+    "${S5//"$FAKE5"/R}" "${S4//"$FAKE"/R}"
+else
+  cannot "state 5's comparison with state 4 needs both states built"
+fi
 
 # AC4a. The degenerate address is what an absence-only assertion cannot see.
 FAKE6="${WORK}/plugin6"
@@ -517,8 +537,12 @@ printf 'x\n' > "${FAKE6}/rules/ast-index.md"
   || bad "state 6 precondition: the stand-in resolver printed something"
 state "CLAUDE_PLUGIN_ROOT=\"$FAKE6\""
 S6=$(PRINTED)
-check "state 6 (silent resolver) is byte-identical to state 4 with its own root" \
-  "${S6//"$FAKE6"/R}" "${S4//"$FAKE"/R}"
+if [ "$S4_OK" = 1 ]; then
+  check "state 6 (silent resolver) is byte-identical to state 4 with its own root" \
+    "${S6//"$FAKE6"/R}" "${S4//"$FAKE"/R}"
+else
+  cannot "state 6's comparison with state 4 needs state 4 built"
+fi
 case "$S6" in '.') bad "state 6 emitted the degenerate 'See .'" ;; *) ok "state 6 emits a directory-naming address, not 'See .'" ;; esac
 
 printf '\n== AC4a control: without the emptiness guard, state 6 degenerates ==\n'
@@ -608,7 +632,7 @@ fired && bad "(a) the un-normalised matcher already fired, so normalisation is n
 
 [ "$PROJ" != "$PROJ_PHYS" ] \
   && ok "AC11b precondition: /tmp diverges from its physical spelling (${PROJ} vs ${PROJ_PHYS})" \
-  || bad "AC11b precondition: /tmp does not diverge on this machine -- case (b) cannot be measured here, and this is a SKIP, not a pass"
+  || cannot "AC11b precondition: /tmp does not diverge on this machine, so case (b) cannot be measured here"
 if [ "$PROJ" != "$PROJ_PHYS" ]; then
   fire_prop "$PROP" "$PROJ" "${PROJ_PHYS}/AGENTS.md" "$PROJ_PHYS"
   fired && ok "(b) a /tmp anchor against a /private/tmp path FIRES after normalisation" || bad "(b) realpath divergence is silent"
@@ -793,14 +817,14 @@ if [ -n "$live_root" ]; then
     case "$r" in $GLOB) ;; *) miss="${miss} ${r}" ;; esac
   done
   if [ "$nroots" = 0 ]; then
-    bad "no cached harness root to check the allowance against -- not a pass"
+    cannot "AC7: no cached harness root to check the allowance against"
   elif [ -n "$miss" ]; then
     bad "the allowance misses installed roots:${miss}"
   else
     ok "the allowance matches ALL ${nroots} cached harness roots"
   fi
 else
-  bad "AC7's installed-root leg could not run: no readable harness under ~/.claude/plugins/cache -- not a pass"
+  cannot "AC7's installed-root leg: no readable harness under ~/.claude/plugins/cache"
 fi
 
 # The marketplace segment is deliberately a name no marketplace here uses, so a
@@ -880,6 +904,65 @@ grep -qF 'installed copy' "${WORK}/perms.md" \
   && grep -qF 'registry.json' "${WORK}/perms.md" \
   && ok "§ Permissions carries the source-repository boundary, naming the registry (AC17)" \
   || bad "§ Permissions carries no installed-copy boundary bullet naming registry.json"
+
+# ---------------------------------------------------------------------------
+printf '\n== the fetch a could-not-run names runs unprompted; a fetch naming a program still asks ==\n'
+# ---------------------------------------------------------------------------
+# The host's matcher is modelled by the shell's glob: `Bash(P:*)` is P alone or
+# P and a space, any other `Bash(G)` is the glob G, and an ask rule wins over an
+# allow rule.
+decide(){ # <command> <allow list> <ask list> -> ask | allow | none
+  for list in "$3" "$2"; do
+    while IFS= read -r rule; do
+      case "$rule" in Bash\(*\)) ;; *) continue ;; esac
+      g=${rule#Bash(}; g=${g%)}
+      case "$g" in
+        *:\*) p=${g%:\*}; case "$1" in "$p"|"$p "*) [ "$list" = "$3" ] && echo ask || echo allow; return ;; esac ;;
+        *) case "$1" in $g) [ "$list" = "$3" ] && echo ask || echo allow; return ;; esac ;;
+      esac
+    done < "$list"
+  done
+  echo none
+}
+for sf in "${ROOT}/.claude/settings.json" "$TPL"; do
+  name=${sf#"${ROOT}/"}
+  if ! jq -r '.permissions.allow[]' "$sf" > "${WORK}/allow.txt" || ! jq -r '.permissions.ask[]' "$sf" > "${WORK}/ask.txt"; then
+    bad "${name}: its permission lists do not parse"; continue
+  fi
+  for row in 'Bash(git fetch:*)' 'Bash(git remote set-branches:*)'; do
+    grep -qxF -- "$row" "${WORK}/allow.txt" && ok "${name} allows ${row}" || bad "${name} does not allow ${row}"
+  done
+  for row in 'Bash(git fetch --upl*)' 'Bash(git fetch * --upl*)'; do
+    grep -qxF -- "$row" "${WORK}/ask.txt" && ok "${name} asks ${row}" || bad "${name} does not ask ${row}"
+  done
+  for c in 'git fetch origin main' 'git fetch --unshallow' 'git fetch --refetch --no-filter origin main' \
+           'git remote set-branches --add origin main'; do
+    check "${name}: [${c}] runs unprompted" "$(decide "$c" "${WORK}/allow.txt" "${WORK}/ask.txt")" "allow"
+  done
+  for c in 'git fetch --upload-pack=/x origin' 'git fetch --upl=/x origin' 'git fetch --upl /x origin' \
+           'git fetch origin main --uploa=/x' 'git fetch -q origin --upload-pack /x'; do
+    check "${name}: [${c}] asks" "$(decide "$c" "${WORK}/allow.txt" "${WORK}/ask.txt")" "ask"
+  done
+done
+
+# The ask rows cover every spelling git takes only while --upl is the shortest
+# prefix it reads as the option; a shorter one it accepted would slip past them.
+FP="${WORK}/fetch-probe"
+git init -q -b main "${FP}/up" && git -C "${FP}/up" -c user.email=t@t -c user.name=t commit -q --allow-empty -m s \
+  && git clone -q "${FP}/up" "${FP}/wc" 2>/dev/null
+if [ -d "${FP}/wc/.git" ]; then
+  for o in --u --up --upl; do
+    printf '#!/bin/sh\n: > "$0.ran"\nexit 1\n' > "${FP}/prog${o}"; chmod +x "${FP}/prog${o}"
+    git -C "${FP}/wc" fetch "${o}=${FP}/prog${o}" origin > "${FP}/out${o}" 2>&1
+  done
+  for o in --u --up; do
+    if grep -q 'ambiguous option' "${FP}/out${o}" && [ ! -e "${FP}/prog${o}.ran" ]; then ok "git refuses ${o} as ambiguous"
+    else bad "git no longer refuses ${o} as ambiguous: widen the ask rows to it"; fi
+  done
+  [ -e "${FP}/prog--upl.ran" ] && ok "git runs the program --upl names" || bad "git did not run the program --upl names"
+else
+  cannot "the upload-pack abbreviation probe: no throwaway clone could be made"
+fi
 
 
 # ---------------------------------------------------------------------------
@@ -965,13 +1048,21 @@ FO="${WORK}/failopen"
 mkdir -p "${FO}/absent" "${FO}/unread/hooks/lib" "${FO}/empty/hooks/lib"
 cp "${ROOT}/hooks/lib/gate-pattern.sh" "${FO}/unread/hooks/lib/"; chmod 000 "${FO}/unread/hooks/lib/gate-pattern.sh"
 printf 'B=x\n' > "${FO}/empty/hooks/lib/gate-pattern.sh"
-[ -r "${FO}/unread/hooks/lib/gate-pattern.sh" ] && bad "the unreadable fixture is readable; its legs measure nothing"
+UNREAD_OK=1
+if [ -r "${FO}/unread/hooks/lib/gate-pattern.sh" ]; then
+  UNREAD_OK=0; cannot "the unreadable fixture is readable, so the unreadable-file legs below cannot run"
+fi
 PIPED='bash scripts/test-x.sh | tail -3'
-for sh in bash sh dash; do
-  if ! command -v "$sh" >/dev/null 2>&1; then printf '  skip %s is not installed\n' "$sh"; continue; fi
+# The shell list is read from HB_SHELLS so the runner's suite can name one that is absent.
+for sh in ${HB_SHELLS:-bash sh dash}; do
+  if ! command -v "$sh" >/dev/null 2>&1; then cannot "${sh} is not installed, so its four legs cannot run"; continue; fi
   check "${sh}: present, the piped gate is refused" "$(gate_verdict "$PIPED" "$GATE_CMD" "$ROOT" "$sh")" "BLOCK"
   check "${sh}: absent file fails open" "$(gate_verdict "$PIPED" "$GATE_CMD" "${FO}/absent" "$sh")" "pass"
-  check "${sh}: unreadable file fails open" "$(gate_verdict "$PIPED" "$GATE_CMD" "${FO}/unread" "$sh")" "pass"
+  if [ "$UNREAD_OK" = 1 ]; then
+    check "${sh}: unreadable file fails open" "$(gate_verdict "$PIPED" "$GATE_CMD" "${FO}/unread" "$sh")" "pass"
+  else
+    cannot "${sh}: unreadable file fails open"
+  fi
   check "${sh}: a file leaving G empty fails open" "$(gate_verdict "$PIPED" "$GATE_CMD" "${FO}/empty" "$sh")" "pass"
 done
 chmod 644 "${FO}/unread/hooks/lib/gate-pattern.sh"
@@ -1244,7 +1335,6 @@ if [ "$DEG_COLON" = "$BP_CMD" ]; then bad "the colon-leg degradation changed not
     "$(bp_verdict 'git push origin :feature-x' "$DEG_COLON")" "pass"
 fi
 
-
 printf '\n== the deployed-config search guard: the class is the project profile, not the guard ==\n'
 # The trigger row above proves the guard fires on the class the fixture
 # declares. These legs pin the three properties that row cannot see: the
@@ -1254,10 +1344,12 @@ printf '\n== the deployed-config search guard: the class is the project profile,
 # THE INDEX IS THE SELECTOR. Every row of the trigger table, and every deep leg
 # in this file, reaches its hook by ordinal within the matcher group -- so a
 # hook removed or reordered in the Bash matcher re-points each row after it at
-# the wrong command while the suite stays green. These four pin the Bash entries
+# the wrong command while the suite stays green. These five pin the Bash entries
 # this file selects by ordinal to a token only that entry carries.
 check "Bash entry 0 is still the branch guard the BP_CMD legs degrade" \
   "$(cmd_of PreToolUse Bash 0 | grep -c 'BLOCKED: git commit/push on')" "1"
+check "Bash entry 4 is still the diff-range guard the trigger table's three-dot row runs" \
+  "$(cmd_of PreToolUse Bash 4 | grep -c 'BLOCKED: `git diff <base>...HEAD`')" "1"
 check "Bash entry 5 is still the deployed-config search guard" \
   "$(cmd_of PreToolUse Bash 5 | grep -c 'deployed-config-guard\.sh')" "1"
 check "Bash entry 6 is still the result-masking guard the GATE_CMD legs degrade" \
@@ -1319,5 +1411,6 @@ dc_silent "an unfilled template placeholder is not a declaration" \
 dc_silent "a command that is not a content search is silent whatever it names" \
   "$PROJ" "cat svc.deployed.conf"
 
-printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
-[ "$FAIL" -eq 0 ]
+printf '\n%s passed, %s failed, %s could not run\n' "$PASS" "$FAIL" "$CANNOT"
+[ "$FAIL" -eq 0 ] || exit 1
+[ "$CANNOT" -eq 0 ] || exit 2

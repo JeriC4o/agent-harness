@@ -26,9 +26,10 @@ HERE=$(cd -- "$(dirname -- "$0")" && pwd)
 MARK="${HERE}/loop-agent-mark.sh"
 HOOK="${HERE}/loop-index.sh"
 HOOKS_JSON="${HERE}/../hooks.json"
-PASS=0; FAIL=0
+PASS=0; FAIL=0; CANNOT=0
 ok()  { PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 bad() { FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$1"; }
+cannot() { CANNOT=$((CANNOT+1)); printf '  COULD NOT RUN %s\n' "$1"; }
 check(){ if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (want [$3], got [$2])"; fi; }
 has()  { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1 (missing [$3] in [$2])" ;; esac; }
 
@@ -198,7 +199,7 @@ chmod 500 "$HARNESS_LOOP_DIR"
 if [ -w "$HARNESS_LOOP_DIR" ]; then
   # Running as root makes a 500 directory writable, so the case would measure
   # nothing while reporting a pass.
-  bad "precondition: a chmod 500 ledger dir is still writable here, so this case cannot run"
+  cannot "precondition: a chmod 500 ledger dir is still writable here, so this case cannot run"
 else
   NEW="fresh-session-id"
   run_mark "$(payload session_id "\"${NEW}\"")"
@@ -235,10 +236,14 @@ mkdir -p "$NOJQ"
 # own output, and a sandbox missing `dirname` later did the same with 99 bytes
 # once the script began resolving a sibling. A case that strips more than the
 # one thing under test measures the strip, not the case.
+NOJQ_OK=1
 for t in bash cat sed mkdir dirname tr; do
-  p=$(command -v "$t") || { bad "precondition: $t is not on PATH, so the sandbox cannot be built"; continue; }
+  p=$(command -v "$t") || { NOJQ_OK=0; cannot "precondition: $t is not on PATH, so the sandbox cannot be built"; continue; }
   ln -sf "$p" "${NOJQ}/${t}"
 done
+if [ "$NOJQ_OK" = 0 ]; then
+  cannot "the absent-jq and failing-jq legs run in that sandbox, so they cannot run either"
+else
 check "precondition: the sandbox resolves bash, so the script will actually run" \
   "$( PATH="$NOJQ" command -v bash >/dev/null 2>&1 && echo yes || echo no )" "yes"
 check "precondition: and it resolves no jq, which is the condition under test" \
@@ -278,6 +283,7 @@ check "failing jq: rc 0" "$RC" "0"
 check "failing jq: silent" "$(bytes)" "0"
 check "failing jq: no row anywhere" "$(all_rows)" "0"
 rm -f "${NOJQ}/jq"
+fi
 
 # ---------------------------------------------------------------------------
 printf '\n== AC17: an agent-mark row is invisible to the tier-1 detector ==\n'
@@ -359,5 +365,6 @@ check "one prior call plus four marks stays BELOW the threshold" \
 check "control: that reading calls the unmarked firing what it is" \
   "$(fired_or_silent "$plain")" "fired"
 
-printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
+printf '\n%s passed, %s failed, %s could not run\n' "$PASS" "$FAIL" "$CANNOT"
 [ "$FAIL" -eq 0 ] || exit 1
+[ "$CANNOT" -eq 0 ] || exit 2

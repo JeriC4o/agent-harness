@@ -20,9 +20,10 @@ set -uo pipefail
 
 HERE=$(cd -- "$(dirname -- "$0")" && pwd)
 LIB="${HERE}/ledger-write.sh"
-PASS=0; FAIL=0
+PASS=0; FAIL=0; CANNOT=0
 ok()  { PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 bad() { FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$1"; }
+cannot() { CANNOT=$((CANNOT+1)); printf '  COULD NOT RUN %s\n' "$1"; }
 check(){ if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (want [$3], got [$2])"; fi; }
 has()  { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1 (missing [$3] in [$2])" ;; esac; }
 
@@ -69,11 +70,13 @@ fresh_tmp
 RO="${WORK}/readonly"
 mkdir -p "$RO"
 chmod 500 "$RO"
+RO_SHUT=0
 if [ -w "$RO" ]; then
   # Running as root makes a 500 directory writable, so the case would measure
   # nothing while reporting a pass.
-  bad "precondition: a chmod 500 directory is still writable here, so this case cannot run"
+  cannot "precondition: a chmod 500 directory is still writable here, so this case cannot run"
 else
+  RO_SHUT=1
   ok "precondition: the directory really is unwritable"
   call_append sess-ro "${RO}/x.jsonl" '{"kind":"call"}'
   check "returns 1, so the caller can skip what depended on the write" "$RC" "1"
@@ -95,22 +98,26 @@ else
 fi
 
 printf '\n-- and it is said ONCE, which is the part that needs a file --\n'
-call_append sess-ro "${RO}/x.jsonl" '{"kind":"call"}'
-check "the second append still returns 1" "$RC" "1"
-check "  but says nothing" "$(errbytes)" "0"
-call_append sess-ro "${RO}/other.jsonl" '{"kind":"call"}'
-check "and a different FILE in the same session is silent too -- the key is the session" \
-      "$(errbytes)" "0"
+if [ "$RO_SHUT" = 1 ]; then
+  call_append sess-ro "${RO}/x.jsonl" '{"kind":"call"}'
+  check "the second append still returns 1" "$RC" "1"
+  check "  but says nothing" "$(errbytes)" "0"
+  call_append sess-ro "${RO}/other.jsonl" '{"kind":"call"}'
+  check "and a different FILE in the same session is silent too -- the key is the session" \
+        "$(errbytes)" "0"
 
-printf '\n-- a different session is a different marker, so it DOES report --\n'
-call_append sess-other "${RO}/x.jsonl" '{"kind":"call"}'
-has "the second session gets its own report" "$(cat "$ERR")" "LOOP DETECTION IS DISABLED"
+  printf '\n-- a different session is a different marker, so it DOES report --\n'
+  call_append sess-other "${RO}/x.jsonl" '{"kind":"call"}'
+  has "the second session gets its own report" "$(cat "$ERR")" "LOOP DETECTION IS DISABLED"
 
-printf '\n-- the marker is a real file in TMPDIR, and it is named per session --\n'
-check "two markers for two sessions" \
-      "$(find "$TMPDIR" -maxdepth 1 -name 'harness-ledger-warned-*' | wc -l | tr -d ' ')" "2"
-check "  and neither is beside the ledger, which is the unwritable thing" \
-      "$(find "$RO" -name 'harness-ledger-warned-*' 2>/dev/null | wc -l | tr -d ' ')" "0"
+  printf '\n-- the marker is a real file in TMPDIR, and it is named per session --\n'
+  check "two markers for two sessions" \
+        "$(find "$TMPDIR" -maxdepth 1 -name 'harness-ledger-warned-*' | wc -l | tr -d ' ')" "2"
+  check "  and neither is beside the ledger, which is the unwritable thing" \
+        "$(find "$RO" -name 'harness-ledger-warned-*' 2>/dev/null | wc -l | tr -d ' ')" "0"
+else
+  cannot "the once-per-session legs append to that unwritable directory, so they cannot run either"
+fi
 
 # ---------------------------------------------------------------------------
 printf '\n== mode 2: the open SUCCEEDS and the write fails ==\n'
@@ -172,8 +179,8 @@ printf '\n== an unwritable TMPDIR degrades to silence, never to a crash ==\n'
 # ---------------------------------------------------------------------------
 fresh_tmp
 chmod 500 "$TMPDIR"
-if [ -w "$TMPDIR" ]; then
-  bad "precondition: a chmod 500 TMPDIR is still writable here, so this case cannot run"
+if [ -w "$TMPDIR" ] || [ "$RO_SHUT" = 0 ]; then
+  cannot "precondition: a chmod 500 TMPDIR, or the directory above, is still writable here, so this case cannot run"
 else
   ok "precondition: TMPDIR really is unwritable"
   call_append sess-notmp "${RO}/x.jsonl" '{"kind":"call"}'
@@ -191,19 +198,24 @@ chmod 700 "$TMPDIR"
 printf '\n== a session id is not trusted to be a filename ==\n'
 # ---------------------------------------------------------------------------
 fresh_tmp
-ESCAPE="../../escaped"
-call_append "$ESCAPE" "${RO}/x.jsonl" '{"kind":"call"}'
-has "it still reports" "$(cat "$ERR")" "LOOP DETECTION IS DISABLED"
-check "and the marker landed inside TMPDIR, not above it" \
-      "$(find "$TMPDIR" -maxdepth 1 -name 'harness-ledger-warned-*' | wc -l | tr -d ' ')" "1"
-# `.` is IN the safe set, so `../../escaped` sanitises to `.._.._escaped`, not
-# to all underscores. That is still safe and it is the point: what has to go is
-# the SEPARATOR, since a dot run with no slash cannot traverse anywhere. The
-# assertion names the real string rather than the one that was predicted.
-check "  with the separators replaced rather than honoured" \
-      "$(find "$TMPDIR" -maxdepth 1 -name 'harness-ledger-warned-.._.._escaped' | wc -l | tr -d ' ')" "1"
-check "  and no marker name carries a path separator at all" \
-      "$(find "$TMPDIR" -maxdepth 1 -name 'harness-ledger-warned-*' -exec basename {} \; | grep -c '/' || true)" "0"
+if [ "$RO_SHUT" = 1 ]; then
+  ESCAPE="../../escaped"
+  call_append "$ESCAPE" "${RO}/x.jsonl" '{"kind":"call"}'
+  has "it still reports" "$(cat "$ERR")" "LOOP DETECTION IS DISABLED"
+  check "and the marker landed inside TMPDIR, not above it" \
+        "$(find "$TMPDIR" -maxdepth 1 -name 'harness-ledger-warned-*' | wc -l | tr -d ' ')" "1"
+  # `.` is IN the safe set, so `../../escaped` sanitises to `.._.._escaped`, not
+  # to all underscores. That is still safe and it is the point: what has to go is
+  # the SEPARATOR, since a dot run with no slash cannot traverse anywhere. The
+  # assertion names the real string rather than the one that was predicted.
+  check "  with the separators replaced rather than honoured" \
+        "$(find "$TMPDIR" -maxdepth 1 -name 'harness-ledger-warned-.._.._escaped' | wc -l | tr -d ' ')" "1"
+  check "  and no marker name carries a path separator at all" \
+        "$(find "$TMPDIR" -maxdepth 1 -name 'harness-ledger-warned-*' -exec basename {} \; | grep -c '/' || true)" "0"
+else
+  cannot "the session-id legs append to that unwritable directory, so they cannot run either"
+fi
 
-printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
+printf '\n%s passed, %s failed, %s could not run\n' "$PASS" "$FAIL" "$CANNOT"
 [ "$FAIL" -eq 0 ] || exit 1
+[ "$CANNOT" -eq 0 ] || exit 2

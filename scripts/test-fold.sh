@@ -31,6 +31,8 @@ set -uo pipefail
 HERE=$(cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(cd -- "${HERE}/.." && pwd)
 SKILL="${ROOT}/skills/improve/SKILL.md"
+# The host may already export it naming an installed copy older than the reader.
+export CLAUDE_PLUGIN_ROOT="$ROOT"
 
 PASS=0; FAIL=0
 ok()   { PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
@@ -70,11 +72,13 @@ else bad "  it is the block that appends to the archive"; fi
 # The archive and the FIRST merged file both end WITHOUT a newline: that is the
 # seam N1 and N2 exist for, and it is invisible to any byte comparison of the
 # appended chunk.
-make_fixture() { # -> path to the working copy
+make_fixture() { # [-d <default branch>] [<upstream head> [<clone option>...]] -> path to the working copy
+  def=main; if [ "${1:-}" = -d ]; then def=$2; shift 2; fi
+  head=${1:-$def}; [ $# -eq 0 ] || shift
   d=$(mktemp -d)
   up="$d/upstream"; work="$d/work"
   mkdir -p "$up/ai-docs/learnings/.promote"
-  git -C "$up" init -q -b main
+  git -C "$up" init -q -b "$def"
   git -C "$up" config user.email t@t; git -C "$up" config user.name t
 
   printf '# Archive\n\n### 2026-01-01 — process — first entry'     > "$up/ai-docs/learnings.md"
@@ -88,10 +92,16 @@ make_fixture() { # -> path to the working copy
   printf '### 2026-02-02 — process — merged-b-marker\n'            > "$up/ai-docs/learnings/alice-merged-b.md"
   printf '### 2026-02-03 — process — open-marker\n'                > "$up/ai-docs/learnings/alice-open.md"
   printf '### 2026-02-04 — process — self-marker\n'                > "$up/ai-docs/learnings/alice-self.md"
+  printf '## VCS\n\n| Setting | Value |\n|---|---|\n| Default branch | `%s` |\n' "$def" > "$up/AGENTS.md"
 
   git -C "$up" add -A >/dev/null 2>&1
   git -C "$up" commit -qm seed >/dev/null 2>&1
-  git clone -q "$up" "$work" >/dev/null 2>&1
+  git -C "$up" checkout -q -b topic
+  printf '### 2026-02-06 — process — topic-only-marker\n'          > "$up/ai-docs/learnings/alice-topic.md"
+  git -C "$up" add -A >/dev/null 2>&1
+  git -C "$up" commit -qm topic >/dev/null 2>&1
+  git -C "$up" checkout -q "$head"
+  git clone -q "$@" "$up" "$work" >/dev/null 2>&1
   git -C "$work" config user.email t@t; git -C "$work" config user.name t
 
   # A still-open branch appended locally: differs from main, must be skipped.
@@ -122,6 +132,11 @@ strip() { # <grep -v pattern> <label> -> sets STRIPPED
   STRIPPED="${TMP}/stripped.$2.sh"
   grep -v -- "$1" "$BLOCK" > "$STRIPPED"
   if cmp -s "$BLOCK" "$STRIPPED"; then bad "positive control [$2] removes a line (pattern matched nothing)"; fi
+}
+cut_tail() { # <sed regex> <label> -> sets STRIPPED, each line cut where the regex starts
+  STRIPPED="${TMP}/stripped.$2.sh"
+  sed "s/$1.*\$//" "$BLOCK" > "$STRIPPED"
+  if cmp -s "$BLOCK" "$STRIPPED"; then bad "positive control [$2] cuts a line (pattern matched nothing)"; fi
 }
 
 # ================================================================= happy path ==
@@ -247,6 +262,89 @@ run_fold "$W7" "$STUB_WRONG" "$STRIPPED"
 gone "without it, the self file is consumed" "$W7/ai-docs/learnings/alice-self.md"
 if grep -q 'self-marker' "$W7/ai-docs/learnings.md"; then ok "without it, its entry lands in the archive"
 else bad "without it, its entry lands in the archive"; fi
+
+# ================================================ the default branch's copy ====
+# A single-branch clone of another branch holds no origin/main. `git ls-tree`
+# on it fails into a `for` word list, which loses the status: the loop runs zero
+# times and the fold reports success having folded nothing.
+unchanged() { # <label> <workdir> <saved archive>
+  if cmp -s "$2/ai-docs/learnings.md" "$3"; then ok "$1"; else bad "$1"; fi
+}
+
+printf '\n== no copy of the default branch in the clone: the fold stops, naming the fetch ==\n'
+W8=$(make_fixture main --single-branch -b topic); cp "$W8/ai-docs/learnings.md" "${TMP}/before8.md"
+run_fold "$W8" "$STUB_OK" "$BLOCK"
+check     "exits 1" "$RC" "1"
+unchanged "  archive untouched" "$W8" "${TMP}/before8.md"
+exists    "  a merged file survives" "$W8/ai-docs/learnings/alice-merged-a.md"
+FETCH=$(printf '%s\n' "$OUT" | sed -n 's/^.*; run: //p')
+check     "  it names the fetch that brings origin/main" "$FETCH" \
+          "git remote set-branches --add origin main && git fetch origin main"
+(cd "$W8" && sh -c "$FETCH") >/dev/null 2>&1
+check     "that fetch runs" "$?" "0"
+run_fold "$W8" "$STUB_OK" "$BLOCK"
+check     "  after it the fold exits 0" "$RC" "0"
+has       "  and folds what main holds" "$W8/ai-docs/learnings.md" "merged-a-marker"
+hasnt     "  and nothing main lacks" "$W8/ai-docs/learnings.md" "topic-only-marker"
+
+printf '\n== the profile names trunk, the clone holds only topic: the fold names trunk ==\n'
+W14=$(make_fixture -d trunk trunk --single-branch -b topic); cp "$W14/ai-docs/learnings.md" "${TMP}/before14.md"
+run_fold "$W14" "$STUB_OK" "$BLOCK"
+check     "exits 1" "$RC" "1"
+unchanged "  archive untouched" "$W14" "${TMP}/before14.md"
+FETCH=$(printf '%s\n' "$OUT" | sed -n 's/^.*; run: //p')
+check     "  it names the fetch that brings origin/trunk" "$FETCH" \
+          "git remote set-branches --add origin trunk && git fetch origin trunk"
+(cd "$W14" && sh -c "$FETCH") >/dev/null 2>&1
+check     "that fetch runs" "$?" "0"
+run_fold "$W14" "$STUB_OK" "$BLOCK"
+check     "  after it the fold exits 0" "$RC" "0"
+has       "  and folds what trunk holds" "$W14/ai-docs/learnings.md" "merged-a-marker"
+hasnt     "  and nothing trunk lacks" "$W14/ai-docs/learnings.md" "topic-only-marker"
+exists    "  topic's own file survives" "$W14/ai-docs/learnings/alice-topic.md"
+
+printf '\n== POSITIVE CONTROL: delete the branch check, the fold folds nothing and exits 0 ==\n'
+strip 'set-branches' ref
+W9=$(make_fixture main --single-branch -b topic)
+run_fold "$W9" "$STUB_OK" "$STRIPPED"
+check  "without it, the fold exits 0" "$RC" "0"
+hasnt  "without it, nothing is folded" "$W9/ai-docs/learnings.md" "merged-a-marker"
+exists "  and the merged file stays" "$W9/ai-docs/learnings/alice-merged-a.md"
+
+printf '\n== the profile names the default branch, over origin/HEAD ==\n'
+W10=$(make_fixture topic)
+check  "control: origin/HEAD names topic in this clone" \
+       "$(git -C "$W10" symbolic-ref --short refs/remotes/origin/HEAD 2>&1)" "origin/topic"
+run_fold "$W10" "$STUB_OK" "$BLOCK"
+check  "exits 0" "$RC" "0"
+has    "  what main holds is folded" "$W10/ai-docs/learnings.md" "merged-a-marker"
+hasnt  "  a file only topic holds is not folded" "$W10/ai-docs/learnings.md" "topic-only-marker"
+exists "  its file survives" "$W10/ai-docs/learnings/alice-topic.md"
+
+printf '\n== POSITIVE CONTROL: delete the profile read, the fold folds against topic ==\n'
+strip 'default-branch.sh' profile
+W11=$(make_fixture topic)
+run_fold "$W11" "$STUB_OK" "$STRIPPED"
+has  "without it, topic's own file lands in the archive" "$W11/ai-docs/learnings.md" "topic-only-marker"
+gone "without it, that file is deleted" "$W11/ai-docs/learnings/alice-topic.md"
+
+# The reader exits 0 whatever the profile says, so a non-zero status means it
+# never ran, and falling through to origin/HEAD would hide that.
+printf '\n== a profile reader that does not run stops the fold ==\n'
+W12=$(make_fixture); cp "$W12/ai-docs/learnings.md" "${TMP}/before12.md"
+CLAUDE_PLUGIN_ROOT="${TMP}/no-plugin" run_fold "$W12" "$STUB_OK" "$BLOCK"
+check     "exits 1" "$RC" "1"
+unchanged "  archive untouched" "$W12" "${TMP}/before12.md"
+exists    "  a merged file survives" "$W12/ai-docs/learnings/alice-merged-a.md"
+case "$OUT" in *"default-branch.sh did not run"*) ok "  it names the reader" ;;
+               *) bad "  it names the reader (got [$OUT])" ;; esac
+
+printf '\n== POSITIVE CONTROL: drop that abort, the fold runs on a guess ==\n'
+cut_tail ' || abort "the profile reader' reader
+W13=$(make_fixture)
+CLAUDE_PLUGIN_ROOT="${TMP}/no-plugin" run_fold "$W13" "$STUB_OK" "$STRIPPED"
+check "without it, the fold exits 0" "$RC" "0"
+has   "without it, the fold folds" "$W13/ai-docs/learnings.md" "merged-a-marker"
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
