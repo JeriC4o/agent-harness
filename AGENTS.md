@@ -226,6 +226,7 @@ at that heading.
 | `scripts/full-history.sh` | `scripts/test-plan-freeze.sh`, `scripts/test-checklist-ledger.sh`, `scripts/test-check-release.sh` |
 | `scripts/ref-current.sh`, `hooks/lib/default-branch.sh` | `scripts/test-check-release.sh` |
 | `skills/improve/SKILL.md`, `hooks/lib/default-branch.sh` | `scripts/test-fold.sh` |
+| `hooks/lib/default-branch.sh` — branch protection and the diff-range guard call it | `scripts/test-hook-behaviour.sh` |
 | `.claude/settings.json`, `templates/project/.claude/settings.json` | `scripts/test-hook-behaviour.sh` |
 | `scripts/check-plan-convergence-holding.py` | `scripts/test-check-plan-links.sh` |
 | `scripts/deliberate-absence.sh` | `scripts/test-check-plan-links.sh`, `scripts/test-check-plan-convergence.sh`, `scripts/test-plan-archive.sh` |

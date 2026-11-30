@@ -72,12 +72,14 @@ else bad "  it is the block that appends to the archive"; fi
 # The archive and the FIRST merged file both end WITHOUT a newline: that is the
 # seam N1 and N2 exist for, and it is invisible to any byte comparison of the
 # appended chunk.
-make_fixture() { # [<upstream head> [<clone option>...]] -> path to the working copy
-  head=${1:-main}; [ $# -eq 0 ] || shift
+# `-d <branch>` names the upstream's default branch, which the profile names too.
+make_fixture() { # [-d <default branch>] [<upstream head> [<clone option>...]] -> path to the working copy
+  def=main; if [ "${1:-}" = -d ]; then def=$2; shift 2; fi
+  head=${1:-$def}; [ $# -eq 0 ] || shift
   d=$(mktemp -d)
   up="$d/upstream"; work="$d/work"
   mkdir -p "$up/ai-docs/learnings/.promote"
-  git -C "$up" init -q -b main
+  git -C "$up" init -q -b "$def"
   git -C "$up" config user.email t@t; git -C "$up" config user.name t
 
   printf '# Archive\n\n### 2026-01-01 — process — first entry'     > "$up/ai-docs/learnings.md"
@@ -91,7 +93,7 @@ make_fixture() { # [<upstream head> [<clone option>...]] -> path to the working 
   printf '### 2026-02-02 — process — merged-b-marker\n'            > "$up/ai-docs/learnings/alice-merged-b.md"
   printf '### 2026-02-03 — process — open-marker\n'                > "$up/ai-docs/learnings/alice-open.md"
   printf '### 2026-02-04 — process — self-marker\n'                > "$up/ai-docs/learnings/alice-self.md"
-  printf '## VCS\n\n| Setting | Value |\n|---|---|\n| Default branch | `main` |\n' > "$up/AGENTS.md"
+  printf '## VCS\n\n| Setting | Value |\n|---|---|\n| Default branch | `%s` |\n' "$def" > "$up/AGENTS.md"
 
   git -C "$up" add -A >/dev/null 2>&1
   git -C "$up" commit -qm seed >/dev/null 2>&1
@@ -285,6 +287,24 @@ run_fold "$W8" "$STUB_OK" "$BLOCK"
 check     "  after it the fold exits 0" "$RC" "0"
 has       "  and folds what main holds" "$W8/ai-docs/learnings.md" "merged-a-marker"
 hasnt     "  and nothing main lacks" "$W8/ai-docs/learnings.md" "topic-only-marker"
+
+# The same stop where the profile names a branch other than main: the check and
+# its fetch must name that branch, not main.
+printf '\n== the profile names trunk, the clone holds only topic: the fold names trunk ==\n'
+W14=$(make_fixture -d trunk trunk --single-branch -b topic); cp "$W14/ai-docs/learnings.md" "${TMP}/before14.md"
+run_fold "$W14" "$STUB_OK" "$BLOCK"
+check     "exits 1" "$RC" "1"
+unchanged "  archive untouched" "$W14" "${TMP}/before14.md"
+FETCH=$(printf '%s\n' "$OUT" | sed -n 's/^.*; run: //p')
+check     "  it names the fetch that brings origin/trunk" "$FETCH" \
+          "git remote set-branches --add origin trunk && git fetch origin trunk"
+(cd "$W14" && sh -c "$FETCH") >/dev/null 2>&1
+check     "that fetch runs" "$?" "0"
+run_fold "$W14" "$STUB_OK" "$BLOCK"
+check     "  after it the fold exits 0" "$RC" "0"
+has       "  and folds what trunk holds" "$W14/ai-docs/learnings.md" "merged-a-marker"
+hasnt     "  and nothing trunk lacks" "$W14/ai-docs/learnings.md" "topic-only-marker"
+exists    "  topic's own file survives" "$W14/ai-docs/learnings/alice-topic.md"
 
 printf '\n== POSITIVE CONTROL: delete the branch check, the fold folds nothing and exits 0 ==\n'
 strip 'set-branches' ref
