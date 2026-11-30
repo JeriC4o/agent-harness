@@ -266,6 +266,14 @@ same "after a popd the folder is unknown" "$(field '[.repo, .digest]')" '[null,n
 fresh sub
 pass "(cd $D/repo2 && true); bash scripts/test-a.sh"
 same "a cd inside a subshell does not move the command after it" "$(field .repo)" "\"$RP\""
+fresh cdk
+pass 'bash scripts/test-a.sh'
+fail "GR_ELSEWHERE=$D/repo2; if [ -d \"\$GR_ELSEWHERE\" ]; then cd \"\$GR_ELSEWHERE\"; fi; bash scripts/test-a.sh"
+same "a cd after then: files unknown" "$(field '[.repo, .digest]')" '[null,null]'
+hasnt "  so the project's pass is not contradicted" "$CTX" "CONTRADICTION"
+pass "GR_ELSEWHERE=$D/repo2; { cd \"\$GR_ELSEWHERE\"; bash scripts/test-a.sh; }"
+same "a cd inside braces: files unknown" "$(field '[.repo, .digest]')" '[null,null]'
+hasnt "  so the project's run is not repeated" "$CTX" "REPEAT"
 
 printf '\n== a check script outside the repository and the plugin ==\n'
 mkdir -p "$D/copy/scripts"; cp "$R/scripts/test-a.sh" "$D/copy/scripts/"
@@ -287,6 +295,31 @@ same "  and says nothing" "$OUT" ""
 pass 'bash scripts/test-a.sh' '' "$D/copy"
 same "run from its own folder, in no repository: no digest" "$(field .digest)" null
 has   "  said as such" "$CTX" "tree digest none (not in a repository)"
+fresh cpv
+pass 'bash scripts/test-a.sh'
+pass "GR_C=$D/copy; bash \"\$GR_C/scripts/test-a.sh\""
+same "a copy's path through a variable the command set: files unknown" "$(field '[.repo, .digest]')" '[null,null]'
+same "  the path kept as written, not shortened to the project's script" "$(field .gate)" '"$GR_C/scripts/test-a.sh"'
+hasnt "  so the project's run is not repeated" "$CTX" "REPEAT"
+has   "  and the notice says the files are unknown" "$CTX" "files unknown"
+fail "GR_C=$D/copy; bash \$GR_C/scripts/test-a.sh"
+same "  unquoted, the same" "$(field '[.repo, .digest]')" '[null,null]'
+hasnt "  so a failing copy contradicts nothing" "$CTX" "CONTRADICTION"
+
+printf '\n== an argument the hook cannot read ==\n'
+fresh argv
+pass 'GR_M=--fast; bash scripts/test-a.sh "$GR_M"'
+same "an argument through a variable the command set: arguments unknown" "$(field '[.args, .artefact]')" '[null,null]'
+has   "  said as such" "$CTX" "arguments unknown"
+fail 'GR_M=--slow; bash scripts/test-a.sh "$GR_M"'
+same "  so the same spelling with another value contradicts nothing" "$(field .signal)" null
+hasnt "  and the notice raises none" "$CTX" "CONTRADICTION"
+pass 'GR_M=--fast; bash scripts/test-a.sh "$GR_M"'
+same "  nor repeats" "$(field .signal)" null
+pass "bash scripts/test-a.sh '\$GR_M'"
+same "a quoted \$ is read as written" "$(field .args)" '["mode:$GR_M"]'
+fail 'GR_M=--slow; bash scripts/test-a.sh "$GR_M"'
+same "  and an unknown argument matches no earlier row" "$(field .signal)" null
 
 printf '\n== outside a repository, and broken surroundings ==\n'
 fresh out

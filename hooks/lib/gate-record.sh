@@ -61,8 +61,9 @@ PLUGR=$(cd -- "$PLUGIN" 2>/dev/null && pwd -P) || PLUGR=
 
 # One line per segment: the operator before it, the operator after it, the command
 # text with assignments and redirections removed (what G is matched against, as the
-# masking hook matches it), and the words with quotes removed and the variables this
-# environment can expand expanded. Redirection targets are dropped so that an output
+# masking hook matches it), the words with quotes removed and the variables this
+# environment can expand expanded, and one flag per word, 1 where the word holds a `$`
+# or backtick the hook cannot read. Redirection targets are dropped so that an output
 # file never becomes an argument whose content differs on every run.
 segments() {
   LC_ALL=C awk -v US="$US" '
@@ -71,26 +72,30 @@ segments() {
       if (seg ~ /^[ \t\n]*$/) { seg = ""; return }
       cur = ""
       words(seg)
-      if (nw > 0) printf "%s\t%s\t%s\t%s\t%s\n", prev, nx, rawj, expj, asg
+      if (nw > 0) printf "%s\t%s\t%s\t%s\t%s\n", prev, nx, rawj, expj, flg
       asg = asg cur
       prev = nx; seg = ""
     }
-    # The names an earlier segment assigns: the shell holds its own value for them by
-    # the time a later segment runs, which this environment cannot know.
+    # The names the command assigns: the shell holds its own value for them by the time
+    # they are read, which this environment cannot know.
     function assigned(w,   nm) { nm = w; sub(/=.*/, "", nm); cur = cur " " nm }
-    function expand(t,   out, m, name, k) {
+    function expand(t,   out, name) {
       out = ""
+      if (index(t, "`")) unk = 1
       while (match(t, /\$(\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)/)) {
         name = substr(t, RSTART + 1, RLENGTH - 1); gsub(/[{}]/, "", name)
+        if (index(substr(t, 1, RSTART - 1), "$")) unk = 1
         out = out substr(t, 1, RSTART - 1)
-        out = out ((name in ENVIRON) ? ENVIRON[name] : substr(t, RSTART, RLENGTH))
+        if ((name in ENVIRON) && !index(asg cur " ", " " name " ")) out = out ENVIRON[name]
+        else { out = out substr(t, RSTART, RLENGTH); unk = 1 }
         t = substr(t, RSTART + RLENGTH)
       }
+      if (index(t, "$")) unk = 1
       return out t
     }
-    function words(t,   i, c, n, q, raw, ex, chunk, have, skipnext, k, rw) {
-      nw = 0; rawj = ""; expj = ""; n = length(t); q = ""; raw = ""; ex = ""; chunk = ""; have = 0
-      skipnext = 0
+    function words(t,   i, c, n, q, raw, ex, chunk, have, skipnext) {
+      nw = 0; rawj = ""; expj = ""; flg = ""; n = length(t); q = ""; raw = ""; ex = ""; chunk = ""; have = 0
+      skipnext = 0; unk = 0
       for (i = 1; i <= n + 1; i++) {
         c = (i <= n) ? substr(t, i, 1) : " "
         if (q == "\047") { raw = raw c; if (c == "\047") q = ""; else ex = ex c; continue }
@@ -116,9 +121,10 @@ segments() {
             gsub(/[\t\n]/, " ", ex); gsub(/[\t\n]/, " ", raw)
             rawj = rawj (nw ? " " : "") raw
             expj = expj (nw ? US : "") ex
+            flg = flg unk
             nw++
           }
-          raw = ""; ex = ""; have = 0
+          raw = ""; ex = ""; have = 0; unk = 0
           continue
         }
         raw = raw c; chunk = chunk c; have = 1
@@ -239,32 +245,43 @@ segs=$(printf '%s' "$cmd" | segments 2>/dev/null) || exit 0
 [ -n "$segs" ] || exit 0
 
 PREV=(); NEXT=(); GATE=(); GARGS=(); GART=(); GREPO=(); GDIG=(); GWHY=()
-allamp=1; idx=0
-while IFS=$'\t' read -r pv nx raw exp asg; do
+allamp=1; idx=0; drop=
+while IFS=$'\t' read -r pv nx raw exp F; do
+  [ -z "$drop" ] || EFF=
   PREV[$idx]=$pv; NEXT[$idx]=$nx; GATE[$idx]=
   [ "$pv" = '^' ] || [ "$pv" = '&&' ] || allamp=0
   [ "$nx" != '&' ] || allamp=0
   sub=; case $raw in '('*) sub=1 ;; esac
   IFS=$US read -r -a W <<<"$exp"
   while [ ${#W[@]} -gt 0 ] && [ "${W[0]#(}" != "${W[0]}" ]; do
-    W[0]=${W[0]#(}; [ -n "${W[0]}" ] || W=("${W[@]:1}")
+    W[0]=${W[0]#(}; [ -n "${W[0]}" ] || { W=("${W[@]:1}"); F=${F:1}; }
   done
   if [ ${#W[@]} -eq 0 ]; then idx=$((idx + 1)); continue; fi
+  # Only a cd that starts its segment is followed. One anywhere else -- after then, do,
+  # else or {, in a function body -- leaves the folder unknown from the next segment on;
+  # a word cd that is only an argument does the same, which costs a match, never a false one.
+  k=1
+  while [ -z "$sub" ] && [ "$k" -lt ${#W[@]} ]; do
+    case ${W[$k]} in cd|pushd|popd) drop=1 ;; esac
+    k=$((k + 1))
+  done
   case ${W[0]} in
     cd|pushd|popd)
       # A cd inside a subshell moves only the subshell. A target the hook cannot resolve
-      # -- a variable an earlier segment assigns, a folder gone by now, a popd, a pushd
-      # that turns the stack -- leaves every later gate's files unknown, not this folder's.
+      # -- a `$` it cannot read, a folder gone by now, a popd, a pushd that turns the
+      # stack -- leaves every later gate's files unknown, not this folder's.
       if [ -z "$sub" ] && [ -n "$EFF" ]; then
-        for n in $asg; do case $raw in *"\$$n"*|*"\${$n}"*) EFF= ;; esac; done
-        t=${W[1]:-}; [ "${W[0]}" = cd ] && case $t in -P|-L) t=${W[2]:-} ;; esac
-        case ${W[0]}:$t in
-          popd:*|pushd:|pushd:[-+]*) EFF= ;;
-          *)
-            t=${t:-$HOME}
-            case $t in /*) ;; *) t=$EFF/$t ;; esac
-            if [ -n "$EFF" ] && [ -d "$t" ]; then EFF=$(cd -- "$t" 2>/dev/null && pwd -P) || EFF=; else EFF=; fi ;;
-        esac
+        k=1; [ "${W[0]}" = cd ] && case ${W[1]:-} in -P|-L) k=2 ;; esac
+        t=${W[$k]:-}
+        if [ "${F:$k:1}" = 1 ]; then EFF=; else
+          case ${W[0]}:$t in
+            popd:*|pushd:|pushd:[-+]*) EFF= ;;
+            *)
+              t=${t:-$HOME}
+              case $t in /*) ;; *) t=$EFF/$t ;; esac
+              if [ -d "$t" ]; then EFF=$(cd -- "$t" 2>/dev/null && pwd -P) || EFF=; else EFF=; fi ;;
+          esac
+        fi
       fi
       idx=$((idx + 1)); continue ;;
   esac
@@ -285,14 +302,19 @@ while IFS=$'\t' read -r pv nx raw exp asg; do
     if [ -n "$po" ]; then idx=$((idx + 1)); continue; fi
   fi
   set_repo
-  gate=; rest=(); why=
+  gate=; rest=(); why=; fa=${F:1}
   [ -n "$EFF" ] || why=folder
   case $kind in
     shell)
       if [ "$j" -lt ${#W[@]} ]; then
-        if [ -n "$EFF" ]; then norm "${W[$j]}"; gate=$NORM; else gate=${W[$j]}; fi
+        fa=${F:$((j + 1))}
+        # A path it cannot read is kept as written: shortened, it would name the project's script.
+        if [ "${F:$j:1}" = 1 ]; then gate=${W[$j]}; why=${why:-path}
+        elif [ -n "$EFF" ]; then
+          norm "${W[$j]}"; gate=$NORM
+          case $gate in /*) [ -n "$TOPR" ] && why=outside ;; esac
+        else gate=${W[$j]}; fi
         rest=("${W[@]:$((j + 1))}")
-        case $gate in /*) [ -n "$TOPR" ] && why=outside ;; esac
       fi ;;
     tool)
       gate=${W[0]}; rest=("${W[@]:1}")
@@ -310,10 +332,14 @@ while IFS=$'\t' read -r pv nx raw exp asg; do
       fi ;;
   esac
   if [ -n "$gate" ]; then
-    classify ${rest[@]+"${rest[@]}"}
     GATE[$idx]=$gate
-    GARGS[$idx]=$(json_array ${ARGS[@]+"${ARGS[@]}"})
-    GART[$idx]=$(json_array ${ART[@]+"${ART[@]}"})
+    case $fa in
+      *1*) GARGS[$idx]=null; GART[$idx]=null ;;
+      *)
+        classify ${rest[@]+"${rest[@]}"}
+        GARGS[$idx]=$(json_array ${ARGS[@]+"${ARGS[@]}"})
+        GART[$idx]=$(json_array ${ART[@]+"${ART[@]}"}) ;;
+    esac
     GWHY[$idx]=$why
     if [ -n "$why" ]; then GREPO[$idx]=; GDIG[$idx]=; else GREPO[$idx]=$TOPR; GDIG[$idx]=$DIGEST; fi
   fi
@@ -356,7 +382,8 @@ while [ "$i" -le "$last" ]; do
   ok=$(verdict "$i")
   repo=${GREPO[$i]}; dig=${GDIG[$i]}; why=${GWHY[$i]}
   prior=
-  if [ -n "$ledger" ] && [ -n "$repo" ] && [ -n "$dig" ] && [ "$bg" != 1 ] && [ -f "$ledger" ]; then
+  if [ -n "$ledger" ] && [ -n "$repo" ] && [ -n "$dig" ] && [ "$bg" != 1 ] && [ "${GARGS[$i]}" != null ] \
+      && [ -f "$ledger" ]; then
     prior=$(jq -Rnr --arg repo "$repo" --arg g "${GATE[$i]}" --arg d "$dig" \
         --argjson a "${GARGS[$i]}" --argjson ok "$ok" '
       [inputs | fromjson? | select(type == "object" and .kind == "gate" and .repo == $repo
@@ -388,8 +415,10 @@ while [ "$i" -le "$last" ]; do
   case $why in
     folder) where='files unknown: a cd in the command could not be followed' ;;
     outside) where='files unknown: the script lies outside this repository and the plugin' ;;
+    path) where='files unknown: the script path holds a `$` or backtick the hook could not expand' ;;
     *) where="tree digest ${dig:-none (not in a repository)}" ;;
   esac
+  [ "${GARGS[$i]}" != null ] || where="$where; arguments unknown: one holds a \`\$\` or backtick the hook could not expand"
   if [ "$bg" = 1 ]; then
     line="[gate-record] ${GATE[$i]} was launched in the background, so its verdict is not yet known; ${where}."
   elif [ "$ok" = null ]; then
