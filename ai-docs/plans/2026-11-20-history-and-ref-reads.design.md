@@ -109,8 +109,10 @@ flowchart TD
   default, else the remote's record,
   else `main`, and the check refuses whenever the two name different branches, whatever base was passed,
   naming both and how to point the remote's record at the profile's branch, with the set-branches-and-fetch
-  first when that branch's remote-tracking ref is absent. Rejected: refusing only the derived
-  base — the criterion is unconditional.
+  first when that branch's remote-tracking ref is absent. The profile reader succeeds whatever the
+  profile says, so when it fails the check stops as a could-not-run naming the reader's path and its exit
+  status, rather than falling through to the remote's record, as the fold does. Rejected: refusing only
+  the derived base — the criterion is unconditional.
 - **Version order**: a missing field reads as zero; a field that is not a number is a could-not-run.
   Rejected: text order — it ranks a two-digit field below a one-digit one.
 - **Every default-branch read takes the profile's branch first** — branch protection, the release check,

@@ -47,7 +47,8 @@ trap 'rm -rf "$T"' EXIT
 
 READER="${ROOT}/hooks/lib/default-branch.sh"
 [ -r "$READER" ] || cannot "${READER} is missing, so the profile's default branch cannot be read"
-PROFILE=$(bash "$READER" "$ROOT")
+# The reader exits 0 whatever the profile says, so a non-zero status means it never ran.
+PROFILE=$(bash "$READER" "$ROOT") || cannot "the profile reader ${READER} did not run (rc=$?), so the profile's default branch cannot be read"
 RECORD=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)
 RECORD=${RECORD#origin/}
 if [ -n "$PROFILE" ] && [ -n "$RECORD" ] && [ "$PROFILE" != "$RECORD" ]; then

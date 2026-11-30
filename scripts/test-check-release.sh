@@ -506,5 +506,18 @@ check "a helper status of 1 is mapped to exit 2, never read as a missing bump" "
 has   "  and the status is named when the helper gave no reason" "$OUT" "returned status 1"
 hasnt "  and no refusal is claimed" "$OUT" "REFUSED"
 
+printf '\n== a profile reader that does not run: the record never stands in for it ==\n'
+cp "${W}/ref-current.sh" "${C}/scripts/ref-current.sh"; chmod +x "${C}/scripts/ref-current.sh"
+cp "${C}/hooks/lib/default-branch.sh" "${W}/default-branch.sh"; printf 'if then\n' > "${C}/hooks/lib/default-branch.sh"
+git -C "$C" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
+run
+check "the profile at main, origin/HEAD at trunk, the reader broken: cannot run" "$RC" "2"
+has   "  naming the reader that did not run" "$OUT" "profile reader ${C}/hooks/lib/default-branch.sh did not run"
+hasnt "  no verdict: not no bump needed" "$OUT" "no bump needed"
+hasnt "  not refused" "$OUT" "REFUSED"
+hasnt "  not OK" "$OUT" "OK."
+cp "${W}/default-branch.sh" "${C}/hooks/lib/default-branch.sh"
+git -C "$C" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

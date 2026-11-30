@@ -72,7 +72,6 @@ else bad "  it is the block that appends to the archive"; fi
 # The archive and the FIRST merged file both end WITHOUT a newline: that is the
 # seam N1 and N2 exist for, and it is invisible to any byte comparison of the
 # appended chunk.
-# `-d <branch>` names the upstream's default branch, which the profile names too.
 make_fixture() { # [-d <default branch>] [<upstream head> [<clone option>...]] -> path to the working copy
   def=main; if [ "${1:-}" = -d ]; then def=$2; shift 2; fi
   head=${1:-$def}; [ $# -eq 0 ] || shift
@@ -288,8 +287,6 @@ check     "  after it the fold exits 0" "$RC" "0"
 has       "  and folds what main holds" "$W8/ai-docs/learnings.md" "merged-a-marker"
 hasnt     "  and nothing main lacks" "$W8/ai-docs/learnings.md" "topic-only-marker"
 
-# The same stop where the profile names a branch other than main: the check and
-# its fetch must name that branch, not main.
 printf '\n== the profile names trunk, the clone holds only topic: the fold names trunk ==\n'
 W14=$(make_fixture -d trunk trunk --single-branch -b topic); cp "$W14/ai-docs/learnings.md" "${TMP}/before14.md"
 run_fold "$W14" "$STUB_OK" "$BLOCK"

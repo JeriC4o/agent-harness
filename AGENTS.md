@@ -86,7 +86,7 @@ is the same commands.
    `scripts/test-check-plan-invariants.sh`, `scripts/test-check-propagation-patterns.sh`,
    `scripts/test-check-spec-criteria.sh`, `scripts/test-check-release.sh`,
    `scripts/test-check-plan-convergence.sh`, `scripts/test-check-plan-links.sh`,
-   `scripts/test-hook-behaviour.sh`,
+   `scripts/test-hook-behaviour.sh`, `scripts/test-default-branch-hooks.sh`,
    `scripts/test-run-checks.sh`, `scripts/test-check-method-purity.sh`,
    `scripts/test-check-instruction-size.sh`, `scripts/test-check-vocabulary.sh`.
    **Both hazards in this item are mechanised by `scripts/run-checks.sh`**, which reports the processed
@@ -211,7 +211,7 @@ at that heading.
 
 | Touched path | Selects |
 |---|---|
-| `hooks/hooks.json` | `scripts/test-hook-behaviour.sh`, `propagation-patterns`, `plan-invariants`, `scripts/test-plugin-manifest.sh` |
+| `hooks/hooks.json` | `scripts/test-hook-behaviour.sh`, `scripts/test-default-branch-hooks.sh`, `propagation-patterns`, `plan-invariants`, `scripts/test-plugin-manifest.sh` |
 | `hooks/hooks.json` | `hooks/lib/test-harness-managed.sh`, `hooks/lib/test-loop-index.sh`, `hooks/lib/test-loop-verdict.sh` |
 | `hooks/hooks.json` | `hooks/lib/test-loop-agent-mark.sh`, `hooks/lib/test-skill-gate.sh`, `hooks/lib/test-plan-invariants-guard.sh` |
 | `hooks/hooks.json`, `docs/glossary.md` | `hooks/lib/test-glossary-context.sh` |
@@ -227,7 +227,7 @@ at that heading.
 | `scripts/ref-current.sh`, `hooks/lib/default-branch.sh` | `scripts/test-check-release.sh` |
 | `scripts/ref-current.sh` — the freeze lookup asks it which remote a fetch names | `scripts/test-plan-freeze.sh`, `scripts/test-checklist-ledger.sh` |
 | `skills/improve/SKILL.md`, `hooks/lib/default-branch.sh` | `scripts/test-fold.sh` |
-| `hooks/lib/default-branch.sh` — branch protection and the diff-range guard call it | `scripts/test-hook-behaviour.sh` |
+| `hooks/lib/default-branch.sh` — branch protection and the diff-range guard call it | `scripts/test-hook-behaviour.sh`, `scripts/test-default-branch-hooks.sh` |
 | `.claude/settings.json`, `templates/project/.claude/settings.json` | `scripts/test-hook-behaviour.sh` |
 | `scripts/check-plan-convergence-holding.py` | `scripts/test-check-plan-links.sh` |
 | `scripts/deliberate-absence.sh` | `scripts/test-check-plan-links.sh`, `scripts/test-check-plan-convergence.sh`, `scripts/test-plan-archive.sh` |
