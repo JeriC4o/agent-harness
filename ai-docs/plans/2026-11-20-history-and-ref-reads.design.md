@@ -55,7 +55,10 @@ clone cannot fetch presupposes that git tried.
   version must be strictly above the tip's, each field compared as a number. The helper that confirms a
   base is current refuses an absent commit given as is.
 - **Freeze lookup.** Among the plan's freezes reachable from the head, it takes the one no other freeze of
-  the plan descends from.
+  the plan descends from. A failed read of the frozen document, or a failed listing of the plans folder at
+  the freeze, is a could-not-run, never a freeze holding no such document; in a partial clone it names
+  `git fetch --refetch --no-filter <remote> <freeze id>`, the remote chosen as the release check chooses it
+  for a commit id. The checklist ledger reads through it and stops the same way.
 - **Branch protection** guards the branch either the profile or the remote's record names; with neither, the
   command passes with a notice saying how to name it.
 - **Diff-range guard.** The base is the profile's default, else the remote's record, else `main`, resolved
@@ -64,9 +67,16 @@ clone cannot fetch presupposes that git tried.
   with findings over could-not-run over clean. A suite that detects its own could-not-run leg, with no leg
   failing, ends as could-not-run.
 - **Gate record.** A background launch is recorded with its verdict unknown and matched by nothing; every
-  unknown verdict's notice says so. A `cd` it cannot resolve, or a check script outside both the repository
-  and the plugin that a shell runs, gives the row unknown files; executed directly, such a script records
-  nothing, as a system binary does. Contradiction compares the whole argument list. A command
+  unknown verdict's notice says so. What the hook cannot read as written is recorded as unknown, and a row
+  whose files or arguments are unknown neither matches an earlier row nor is matched by a later one. It
+  cannot read a `$` or backtick naming a variable the command itself sets or its environment lacks, or any
+  other substitution. A `cd` it cannot follow outside a subshell — one not at the start of its segment, a
+  word `cd` that is only an argument included, or one whose target it cannot resolve — leaves every later
+  check in the command with unknown files. A check script whose path holds such a `$`, kept as written
+  rather than shortened to the project's script, or one outside both the repository and the plugin that a
+  shell runs, gives the row unknown files; executed directly, such an outside script records nothing, as a
+  system binary does. An argument holding such a `$` gives the row unknown arguments, and the notice says
+  which part is unknown. Contradiction compares the whole argument list. A command
   that only reads a check script records no run, a shell started only to parse it included.
 - **Smaller.** The Learning Log fold stops, naming the fetch, when the default branch's remote-tracking ref is
   absent, the branch chosen as the guard chooses it, and stops too when the profile reader does not run,
