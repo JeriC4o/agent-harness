@@ -69,7 +69,8 @@ clone cannot fetch presupposes that git tried.
   nothing, as a system binary does. Contradiction compares the whole argument list. A command
   that only reads a check script records no run, a shell started only to parse it included.
 - **Smaller.** The Learning Log fold stops, naming the fetch, when the default branch's remote-tracking ref is
-  absent, the branch chosen as the guard chooses it; a branch counts as pushed from its configured upstream
+  absent, the branch chosen as the guard chooses it, and stops too when the profile reader does not run,
+  naming the reader's path, rather than falling through to the remote's record; a branch counts as pushed from its configured upstream
   or the remote's list of branches; the profile's merge style reads `merge-commit`; a fetch and adding a
   branch to the fetch list run unprompted, and `--upload-pack` in any abbreviation still asks.
 
