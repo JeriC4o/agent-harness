@@ -203,6 +203,56 @@ make_tree "$FAKE"
 run "$FAKE"
 has   "a clean run prints the count too" "$OUT" "0 failed, 0 could not run"
 
+printf '\n== an exit 2 that bash or grep chose is a failure, not a could-not-run ==\n'
+# bash exits 2 on a parse error, and a `set -e` member aborts with the 2 that `[`
+# or grep returns for its own error, so the status alone cannot tell a broken
+# member from one that could not run. Each plant is run by itself first, so the
+# leg is known to measure a 2 and the report beside it. --only keeps
+# shell-syntax, which reddens a parse error by itself, out of the run.
+broken_member() { # <title> <body>
+  make_tree "$FAKE"
+  printf '#!/usr/bin/env bash\n%b' "$2" > "$FAKE/scripts/test-alpha.sh"
+  bash "$FAKE/scripts/test-alpha.sh" >/dev/null 2>&1
+  check "$1: the plant exits 2 by itself" "$?" "2"
+  OUT=$(bash "$RUNNER" --root "$FAKE" --only scripts/test-alpha.sh 2>&1); RC=$?
+  check "$1 -> rc 1" "$RC" "1"
+  has   "  it is named as failed" "$OUT" "FAIL scripts/test-alpha.sh"
+  hasnt "  and not as could not run" "$OUT" "COULD NOT RUN"
+}
+broken_member "a member that does not parse" 'if true; then\n  echo unterminated\n'
+# bash ends this report on the offending text, not on "syntax error".
+broken_member "a member with an unexpected token" 'echo before\nfi\n'
+broken_member "a set -e member aborting on a [ misuse" 'set -e\nx=abc\n[ "$x" -eq 0 ]\necho unreached\n'
+# The same misuse spelt `test` ends on bash's `test:` report, not its `[:` one.
+broken_member "a set -e member aborting on a test misuse" 'set -e\nx=abc\ntest "$x" -eq 0\necho unreached\n'
+broken_member "a set -e member aborting on a grep usage error" 'set -e\ngrep --no-such-flag x /dev/null\necho unreached\n'
+# The grep on PATH is one of them at most, so a function of that name prints each
+# one's words. BSD grep ends its usage report on an unindented `usage: grep` line
+# followed by tab-indented ones; GNU grep on an unindented `Try 'grep --help'` line.
+broken_member "a set -e member aborting on BSD grep's usage error" "set -e\ngrep() {\n  cat >&2 <<'USAGE'\ngrep: unrecognized option \`--no-such-flag'\nusage: grep [-abcdDEFGHhIiJLlMmnOopqRSsUVvwXxZz] [-A num] [-B num] [-C[num]]\n\t[-e pattern] [-f file] [--binary-files=value] [--color=when]\n\t[--context[=num]] [--directories=action] [--label] [--line-buffered]\n\t[--null] [pattern] [file ...]\nUSAGE\n  return 2\n}\ngrep --no-such-flag x /dev/null\necho unreached\n"
+broken_member "a set -e member aborting on GNU grep's usage error" "set -e\ngrep() {\n  echo \"grep: unrecognized option '--no-such-flag'\" >&2\n  echo 'Usage: grep [OPTION]... PATTERNS [FILE]...' >&2\n  echo \"Try 'grep --help' for more information.\" >&2\n  return 2\n}\ngrep --no-such-flag x /dev/null\necho unreached\n"
+# A file grep cannot read ends the abort on its plain `grep: …` report alone, with
+# no usage lines after it.
+broken_member "a set -e member aborting on grep's report of a missing file" "set -e\ngrep() {\n  echo 'grep: no-such-file: No such file or directory' >&2\n  return 2\n}\ngrep x no-such-file\necho unreached\n"
+# The other side: the member chose its 2 after the reports. bash's report of a
+# builtin failing on the member's own line, and `[` and grep reports mid-run --
+# the shape a leg reading a file a missing tool never wrote prints -- followed by
+# the member's own statement, all stay could not run.
+make_tree "$FAKE"
+printf '#!/usr/bin/env bash\ncd "%s" || exit 2\n' "$T/no-such-dir" > "$FAKE/scripts/test-alpha.sh"
+OUT=$(bash "$RUNNER" --root "$FAKE" --only scripts/test-alpha.sh 2>&1); RC=$?
+check "a member exiting 2 after a failed cd -> rc 2" "$RC" "2"
+has   "  bash reported the cd on the member's line" "$OUT" "scripts/test-alpha.sh: line 2: cd: "
+has   "  and it is named as could not run" "$OUT" "COULD NOT RUN scripts/test-alpha.sh"
+make_tree "$FAKE"
+printf '#!/usr/bin/env bash\nx=\n[ "$x" -eq 0 ]\ngrep x "%s"\necho "cannot run: jq is not on PATH"\nexit 2\n' "$T/no-such-file" \
+  > "$FAKE/scripts/test-alpha.sh"
+OUT=$(bash "$RUNNER" --root "$FAKE" --only scripts/test-alpha.sh 2>&1); RC=$?
+check "a member stating it could not run after [ and grep reports mid-run -> rc 2" "$RC" "2"
+has   "  bash reported the [ on the member's line" "$OUT" "scripts/test-alpha.sh: line 3: [: "
+has   "  grep reported the missing file" "$OUT" "grep: "
+has   "  and it is named as could not run" "$OUT" "COULD NOT RUN scripts/test-alpha.sh"
+
 printf '\n== drift between the tree and the documented list ==\n'
 # The inventory member is the one check here that no link check, syntax check or
 # suite can see: a list and the tree beside it disagreeing.

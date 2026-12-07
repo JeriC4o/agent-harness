@@ -906,11 +906,13 @@ grep -qF 'installed copy' "${WORK}/perms.md" \
   || bad "§ Permissions carries no installed-copy boundary bullet naming registry.json"
 
 # ---------------------------------------------------------------------------
-printf '\n== the fetch a could-not-run names runs unprompted; a fetch naming a program still asks ==\n'
+printf '\n== the fetch a could-not-run names runs unprompted; a fetch naming a program or a refspec still asks ==\n'
 # ---------------------------------------------------------------------------
 # The host's matcher is modelled by the shell's glob: `Bash(P:*)` is P alone or
-# P and a space, any other `Bash(G)` is the glob G, and an ask rule wins over an
-# allow rule.
+# P and a space, even when P carries a `*` of its own, any other `Bash(G)` is the
+# glob G, and an ask rule wins over an allow rule. A refspec can write a local
+# branch (`+feature:main`), so a fetch carrying a colon asks; its row ends in
+# `**` because one ending in `:*` would be that literal prefix.
 decide(){ # <command> <allow list> <ask list> -> ask | allow | none
   for list in "$3" "$2"; do
     while IFS= read -r rule; do
@@ -932,7 +934,7 @@ for sf in "${ROOT}/.claude/settings.json" "$TPL"; do
   for row in 'Bash(git fetch:*)' 'Bash(git remote set-branches:*)'; do
     grep -qxF -- "$row" "${WORK}/allow.txt" && ok "${name} allows ${row}" || bad "${name} does not allow ${row}"
   done
-  for row in 'Bash(git fetch --upl*)' 'Bash(git fetch * --upl*)'; do
+  for row in 'Bash(git fetch --upl*)' 'Bash(git fetch * --upl*)' 'Bash(git fetch *:**)'; do
     grep -qxF -- "$row" "${WORK}/ask.txt" && ok "${name} asks ${row}" || bad "${name} does not ask ${row}"
   done
   for c in 'git fetch origin main' 'git fetch --unshallow' 'git fetch --refetch --no-filter origin main' \
@@ -940,10 +942,15 @@ for sf in "${ROOT}/.claude/settings.json" "$TPL"; do
     check "${name}: [${c}] runs unprompted" "$(decide "$c" "${WORK}/allow.txt" "${WORK}/ask.txt")" "allow"
   done
   for c in 'git fetch --upload-pack=/x origin' 'git fetch --upl=/x origin' 'git fetch --upl /x origin' \
-           'git fetch origin main --uploa=/x' 'git fetch -q origin --upload-pack /x'; do
+           'git fetch origin main --uploa=/x' 'git fetch -q origin --upload-pack /x' \
+           'git fetch origin +feature:main' 'git fetch . HEAD:main' 'git fetch origin main:main' \
+           'git fetch origin refs/heads/x:refs/heads/main'; do
     check "${name}: [${c}] asks" "$(decide "$c" "${WORK}/allow.txt" "${WORK}/ask.txt")" "ask"
   done
 done
+printf 'Bash(git fetch *:*)\n' > "${WORK}/ask-prefix.txt"
+check "control: [Bash(git fetch *:*)] is a literal prefix, so a refspec fetch still runs unprompted" \
+  "$(decide 'git fetch origin +feature:main' "${WORK}/allow.txt" "${WORK}/ask-prefix.txt")" "allow"
 
 # The ask rows cover every spelling git takes only while --upl is the shortest
 # prefix it reads as the option; a shorter one it accepted would slip past them.

@@ -202,5 +202,35 @@ check "a read of history that fails, on a branch with no commit: silent, never '
   "$(dr_in "$DRU" 'git diff main...HEAD')" "pass"
 check "  and says nothing" "$(cat "${WORK}/dr.err")" ""
 
+printf '\n== a command neither hook judges reads no default branch ==\n'
+# Both hooks run on every Bash call. A plugin root whose reader is a stub leaving
+# a marker, and a git on PATH logging each call, show whether the profile reader
+# ran and whether the remote record was read.
+STUB="${WORK}/stub-root"
+mkdir -p "${STUB}/hooks/lib" "${WORK}/shim"
+cp "${ROOT}/hooks/lib/harness-managed.sh" "${STUB}/hooks/lib/"
+printf '#!/bin/sh\n: > "$0.ran"\n' > "${STUB}/hooks/lib/default-branch.sh"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$0.log"\nexec '"'%s'"' "$@"\n' "$(command -v git)" > "${WORK}/shim/git"
+chmod +x "${STUB}/hooks/lib/default-branch.sh" "${WORK}/shim/git"
+stub_in(){ # <hook command> <dir> <command>
+  rm -f "${STUB}/hooks/lib/default-branch.sh.ran" "${WORK}/shim/git.log"
+  jq -nc --arg c "$3" '{tool_input:{command:$c}}' > "${WORK}/stub.json"
+  ( cd "$2" && PATH="${WORK}/shim:${PATH}" CLAUDE_PLUGIN_ROOT="$STUB" CLAUDE_PROJECT_DIR="$2" bash -c "$1" ) \
+    < "${WORK}/stub.json" > "${WORK}/stub.out" 2> "${WORK}/stub.err"
+}
+reads(){ # -> what the last stub_in read: reader, record, reader+record or none
+  r=; [ -e "${STUB}/hooks/lib/default-branch.sh.ran" ] && r=reader
+  grep -q 'symbolic-ref' "${WORK}/shim/git.log" 2>/dev/null && r="${r:+${r}+}record"
+  printf '%s' "${r:-none}"
+}
+stub_in "$BP_CMD" "$BPN" 'ls'
+check "branch protection on [ls]: no reader run, no remote record read" "$(reads)" "none"
+stub_in "$BP_CMD" "$BPN" 'git commit -m x'
+check "  control: on a commit it reads both" "$(reads)" "reader+record"
+stub_in "$DR_CMD" "$BPN" 'ls'
+check "the diff-range guard on [ls]: no reader run, no remote record read" "$(reads)" "none"
+stub_in "$DR_CMD" "$BPN" 'git diff main...HEAD'
+check "  control: on a three-dot diff it reads both" "$(reads)" "reader+record"
+
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

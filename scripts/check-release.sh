@@ -7,8 +7,8 @@
 #      branch row names, else the one origin/HEAD names, else main)
 # Exit: 0 fine, 1 a raise is required and missing, 2 could not run -- a shallow
 #       clone, a base the clone lacks or that cannot be shown current, a read
-#       that failed, or the profile and origin/HEAD naming different default
-#       branches -- which is NOT a pass.
+#       that failed, no jq to read the versions with, or the profile and
+#       origin/HEAD naming different default branches -- which is NOT a pass.
 #
 # The install smoke test proves the plugin LOADS; it installs into a clean
 # sandbox, so by construction it can never catch the other delivery failure:
@@ -138,11 +138,21 @@ esac
 # To the WORKING TREE, not commit to commit: a commit-to-commit diff is empty
 # before anything is committed, so the gate run just before committing would
 # pass a branch full of shipped changes. Without --no-renames a shipped file
-# moved out of what ships would list only the path it moved to.
-git diff --no-renames --name-only "$FORK" -- . > "$T/changed" 2> "$T/err" \
+# moved out of what ships would list only the path it moved to. A diff lists
+# tracked paths only, so a new file not yet added is listed apart; one git
+# ignores would not be committed, so it does not count. Both lists are read
+# NUL-separated, names as they are: a plain list prints a name holding a
+# non-ASCII byte, a control character, '"' or '\' in quotes, which a pattern
+# anchored at the start never matches, and core.quotePath=false still quotes
+# all but the first.
+git diff -z --no-renames --name-only "$FORK" -- . > "$T/changed" 2> "$T/err" \
   || failed "what changed since the fork point ${FORK}"
-grep -E "$SHIPPED" "$T/changed" > "$T/shipped"
-[ $? -le 1 ] || cannot 'grep failed reading the change set'
+git ls-files -z --others --exclude-standard -- . >> "$T/changed" 2> "$T/err" \
+  || failed "the files git does not track yet"
+while IFS= read -r -d '' f; do
+  [[ $f =~ $SHIPPED ]] || continue
+  printf '%s\n' "$f"
+done < "$T/changed" > "$T/shipped" || cannot 'the change set could not be read'
 if [ ! -s "$T/shipped" ]; then
   printf 'check-release: no shipped content changed since the fork point with %s -- no bump needed.\n' "$BASE"
   exit 0
@@ -153,6 +163,8 @@ if [ ! -s "$T/ls" ]; then
   printf 'check-release: %s holds no %s -- a first release, with no version to raise above.\n' "$BASE" "$MANIFEST"
   exit 0
 fi
+# Only the version comparison needs jq, so a branch that ships nothing is answered without it.
+command -v jq >/dev/null 2>&1 || cannot "jq is not on PATH, so the versions in ${MANIFEST} cannot be compared"
 blob=$(git rev-parse --verify --quiet "${BASE_ID}:${MANIFEST}") || blob=
 git cat-file blob "${BASE_ID}:${MANIFEST}" > "$T/base.json" 2> "$T/err" \
   || failed "${MANIFEST} at ${BASE}${blob:+ (object ${blob})}"

@@ -82,7 +82,9 @@ clone cannot fetch presupposes that git tried.
   absent, the branch chosen as the guard chooses it, and stops too when the profile reader does not run,
   naming the reader's path, rather than falling through to the remote's record; a branch counts as pushed from its configured upstream
   or the remote's list of branches; the profile's merge style reads `merge-commit`; a fetch and adding a
-  branch to the fetch list run unprompted, and `--upload-pack` in any abbreviation still asks.
+  branch to the fetch list run unprompted, and `--upload-pack` in any abbreviation still asks, as does a
+  fetch carrying a colon — a refspec such as `+feature:main`, which can write a local branch, or a remote
+  address spelled with one. No fetch a could-not-run names carries a colon, so each runs unprompted.
 
 ```mermaid
 flowchart TD

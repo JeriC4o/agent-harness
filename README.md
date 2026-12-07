@@ -391,10 +391,11 @@ old installed copy in place.
 
 `scripts/check-release.sh` holds a branch to this. It reads what the branch changed from its fork point —
 the newest commit it shares with the default branch — to the working tree, so the default branch moving on
-never needs a rebase, and it requires the version to be above the one on the default branch's tip, each
-dot-separated field compared as a number. The default branch is the one `AGENTS.md` § VCS names. A shallow
-clone, a base the clone lacks, and a remote whose record of its default branch names another branch are
-each a could-not-run naming the command that cures it, never a pass.
+never needs a rebase, and a new file not yet added counts unless git ignores it. It requires the version to
+be above the one on the default branch's tip, each dot-separated field compared as a number. The default
+branch is the one `AGENTS.md` § VCS names. A shallow clone, a base the clone lacks, and a remote whose
+record of its default branch names another branch are each a could-not-run naming the command that cures
+it, never a pass; so is a missing `jq` when there are versions to compare.
 
 Consumers update with the procedure in [§ Update](README.md#update): `claude plugin update`, then a new session.
 

@@ -26,7 +26,8 @@ This repo ships instruction files and shell scripts; it has no compiler.
 instruction files.
 
 **`bash scripts/run-checks.sh` runs every one of them in a single call**, reporting a verdict per member
-and exiting 0 only when all passed (1 on any failure or list drift; otherwise 2 when a member exited 2 or
+and exiting 0 only when all passed (1 on any failure or list drift, including an exit 2 from a member that
+does not parse or ends on bash's or grep's report of its own error; otherwise 2 when a member exited 2 or
 the runner itself could not run — which is not a pass), counting a member that could not run apart from
 one that failed. Prefer it: the no-masking rule forbids piping a gate, so running the list by hand costs one
 bare tool call per member, and at the context a review round actually reaches, the re-read term alone is
@@ -166,13 +167,16 @@ walks an upgrade against a *pre-existing* install:
    `.claude-plugin/plugin.json`'s version above the base tip's, each field compared as a number. Catches
    "merged but never delivered", which a sandbox install cannot see by construction. Run it before opening
    a PR. What changed is measured from the fork point — the newest commit the branch shares with the base —
-   to the working tree, so no rebase is needed. The default base is `origin/` and the `Default branch` row
+   to the working tree, so no rebase is needed; a new file not yet added counts unless git ignores it.
+   The default base is `origin/` and the `Default branch` row
    of § VCS, else `origin/HEAD`'s branch, else `main`. When its base is a remote-tracking ref it **needs
    the remote reachable**: a base that is not the remote's current tip reads the default branch's own
    changes and bump as this branch's, so a stale or unreachable base **exits 2 naming the fetch, which is
    not a pass** — as do a shallow clone, a base the clone lacks, a read that fails, and an `origin/HEAD`
    naming another branch than that row, each naming what cures it. A commit id or a local branch as the
-   base is read as given, with no remote contact, once the clone is shown to hold it.
+   base is read as given, with no remote contact, once the clone is shown to hold it. It **needs `jq`** to
+   compare versions: with shipped content changed and no `jq` on the PATH it exits 2 naming `jq`, which is
+   not a pass.
 8. `bash scripts/test-upgrade-smoke.sh` — extracts `README.md`'s own documented update commands and runs
    them against a deliberately lowered install, then requires the installed copy to have moved.
    Catches "the documented procedure reports success and upgrades nothing" — invisible to gate 6, which

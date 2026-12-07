@@ -112,6 +112,72 @@ check "shipped change, version bumped: fine" "$RC" "0"
 has   "  naming both versions" "$OUT" "1.0.0 -> 1.0.1"
 reset_c
 
+printf '\n== a file git does not track yet counts, unless git ignores it ==\n'
+mkdir -p "${C}/skills/new"; printf 'new\n' > "${C}/skills/new/SKILL.md"
+check "control: the only change is a new file, neither added nor ignored" "$(git -C "$C" status --porcelain --ignored)" \
+  "?? skills/new/"
+run origin/main
+check "an untracked new shipped file, version unchanged: refused" "$RC" "1"
+has   "  naming the file" "$OUT" "skills/new/SKILL.md"
+version "$C" 1.0.1
+run origin/main
+check "  bumped: fine" "$RC" "0"
+has   "  naming both versions" "$OUT" "1.0.0 -> 1.0.1"
+reset_c
+mkdir -p "${C}/skills/new" "${C}/.git/info"; printf 'new\n' > "${C}/skills/new/SKILL.md"
+printf 'skills/new/\n' >> "${C}/.git/info/exclude"
+check "control: the same file, ignored" "$(git -C "$C" status --porcelain --ignored)" "!! skills/new/"
+run origin/main
+check "  ignored, under a shipped path: does not count" "$RC" "0"
+has   "  saying no bump needed" "$OUT" "no bump needed"
+rm -rf "${C}/skills/new"
+
+printf '\n== a name git prints quoted counts as it is ==\n'
+# Pinned, so a reader's own core.quotePath cannot turn the café legs green.
+git -C "$C" config core.quotePath true
+CAFE="skills/caf$(printf '\303\251').md"
+printf 'new\n' > "${C}/${CAFE}"
+check "control: git prints the name quoted" "$(git -C "$C" ls-files --others --exclude-standard)" \
+  '"skills/caf\303\251.md"'
+run origin/main
+check "an untracked shipped file whose name is not ASCII, version unchanged: refused" "$RC" "1"
+has   "  naming the file as it is" "$OUT" "$CAFE"
+hasnt "  not in git's quoted form" "$OUT" '\303'
+version "$C" 1.0.1
+run origin/main
+check "  bumped: fine" "$RC" "0"
+reset_c
+printf 'new\n' > "${C}/${CAFE}"; g "$C" add -- "$CAFE"
+check "control: added, git prints it quoted" "$(git -C "$C" diff --name-only --cached)" '"skills/caf\303\251.md"'
+run origin/main
+check "  added, version unchanged: refused" "$RC" "1"
+has   "  naming the file" "$OUT" "$CAFE"
+version "$C" 1.0.1
+run origin/main
+check "  added, bumped: fine" "$RC" "0"
+reset_c
+git -C "$C" config core.quotePath false
+printf 'new\n' > "${C}/skills/a\"b.md"
+check "control: with core.quotePath off, git still quotes a name holding a double quote" \
+  "$(git -C "$C" ls-files --others --exclude-standard)" '"skills/a\"b.md"'
+run origin/main
+check "a shipped name holding a double quote, version unchanged: refused" "$RC" "1"
+has   "  naming the file" "$OUT" 'skills/a"b.md'
+reset_c
+git -C "$C" config core.quotePath true
+printf 'new\n' > "${C}/${CAFE}"; printf '%s\n' "$CAFE" >> "${C}/.git/info/exclude"
+check "control: the café file, ignored" "$(git -C "$C" status --porcelain --ignored)" '!! "skills/caf\303\251.md"'
+run origin/main
+check "  ignored, under a shipped path: does not count" "$RC" "0"
+has   "  saying no bump needed" "$OUT" "no bump needed"
+rm -f "${C}/${CAFE}"
+mkdir -p "${C}/notes"; printf 'new\n' > "${C}/notes/caf$(printf '\303\251').md"
+run origin/main
+check "a quoted name outside what ships does not count" "$RC" "0"
+has   "  saying no bump needed" "$OUT" "no bump needed"
+reset_c
+git -C "$C" config --unset core.quotePath
+
 printf '\n== a stale remote-tracking base: cannot-run, whatever the branch holds ==\n'
 printf 'three\n' > "${D}/skills/a.md"; version "$D" 1.0.1
 g "$D" commit -qam moved; g "$D" push -q 2>/dev/null
@@ -359,6 +425,7 @@ hasnt "  never a first release" "$OUT" "first release"
 TIP=$(tip_with 'not json')
 run "$TIP"
 check "a manifest at the base that is not JSON cannot run" "$RC" "2"
+has   "  saying so" "$OUT" ".claude-plugin/plugin.json at ${TIP} is not JSON"
 hasnt "  never a first release" "$OUT" "first release"
 FIRST=$(git -C "$C" ls-tree HEAD | awk '$4 != ".claude-plugin"' | git -C "$C" mktree)
 FIRST=$(g "$C" commit-tree -p HEAD -m first "$FIRST")
@@ -518,6 +585,22 @@ hasnt "  not refused" "$OUT" "REFUSED"
 hasnt "  not OK" "$OUT" "OK."
 cp "${W}/default-branch.sh" "${C}/hooks/lib/default-branch.sh"
 git -C "$C" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+
+printf '\n== jq is a dependency: its absence is a cannot-run, never a manifest that is not JSON ==\n'
+NOJQ="${W}/nojq"; mkdir "$NOJQ"
+for t in bash git awk grep sed mktemp rm dirname; do ln -s "$(command -v "$t")" "${NOJQ}/${t}"; done
+check "control: the narrowed PATH holds no jq" "$(env PATH="$NOJQ" /bin/sh -c 'command -v jq')" ""
+OUT=$(PATH="$NOJQ" "${C}/scripts/check-release.sh" "$BASE_ID" 2>&1); RC=$?
+check "control: it holds every other tool, so nothing shipped is answered without jq" "$RC" "0"
+has   "  saying no bump needed" "$OUT" "no bump needed"
+printf 'ten\n' > "${C}/skills/a.md"
+OUT=$(PATH="$NOJQ" "${C}/scripts/check-release.sh" "$BASE_ID" 2>&1); RC=$?
+check "jq absent, shipped content changed: cannot run" "$RC" "2"
+has   "  naming jq" "$OUT" "jq is not on PATH"
+hasnt "  never a manifest that is not JSON" "$OUT" "not JSON"
+run "$BASE_ID"
+check "  control: with jq, the same input has a verdict" "$RC" "1"
+reset_c
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
