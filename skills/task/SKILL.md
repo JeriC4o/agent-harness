@@ -59,7 +59,7 @@ A hit (confirm the sibling `*.design.md` exists too) → surface to the user and
 
 ### Step 0: Branch gate (FIRST action — before Steps 1–5)
 
-Run `git branch --show-current`. If it is the default branch (`main`), run `git checkout -b <TICKET-KEY>-<slug> main` **now**, before invoking `/interview`. Derive `<slug>` from the ticket title (or task description) — do not wait for the spec filename, which does not exist yet. If a DIFFERENT ticket's branch is checked out, pass the `main` base explicitly (same command) so the new branch does not inherit its commits; verify with `git log main..HEAD --oneline` (empty = clean). `git checkout -b` carries uncommitted and untracked work across, so branching here costs nothing and branching late risks a dirty default branch.
+Run `git branch --show-current`. If it is the default branch (`main`), run `git checkout -b <TICKET-KEY>-<slug> main` **now**, before invoking `/interview`. Derive `<slug>` from the ticket title (or task description) — do not wait for the spec filename, which does not exist yet. If a DIFFERENT ticket's branch is checked out, pass the `main` base explicitly (same command) so the new branch does not inherit its commits; verify with `git rev-parse HEAD main` (equal ids = clean). `git checkout -b` carries uncommitted and untracked work across, so branching here costs nothing and branching late risks a dirty default branch.
 
 > AGENTS.md AXIOM 1 binds on **any file edit**, and Steps 1–5 write `*.spec.md` + `*.state.md`. Branching at Step 8 is too late — "the skill says Step 8" is not a licence.
 

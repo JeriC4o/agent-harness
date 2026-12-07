@@ -275,7 +275,7 @@ says to the **user** about work a Subagent returned.
 | Park uncommitted work | `git stash` / `git stash pop` | |
 | Working-tree state | `git status --porcelain` | Copy paths verbatim from here when staging. |
 | Uncommitted diff vs base | `git diff main` | The ONLY form that shows uncommitted working-tree changes. |
-| Committed diff vs base | `git diff main...HEAD` | Commit-to-commit — returns EMPTY on a branch with no commits yet, so a gate built on it false-passes pre-commit. Check with `git log main..HEAD --oneline` first. |
+| Committed diff vs base | `git diff main...HEAD` | Commit-to-commit — returns EMPTY on a branch with no commits yet, so a gate built on it false-passes pre-commit. Check with `git log main..HEAD --oneline` first. Both walk history, so [§ The shallow refusal](#the-shallow-refusal) runs before them. |
 | Current revision | `git rev-parse HEAD` | |
 | Rewind the default branch | `git reset --soft origin/main` | Never `--hard`; always preserve uncommitted work. |
 | Delete a merged branch | `git branch -d <branch>` | Refuses to delete unmerged. |
@@ -427,12 +427,38 @@ meaning: it stops nothing, and no check reads the ticket or the description.
 After generating or moving a markdown file with relative links, trace one link via `realpath` before
 staging. Catches the common mistake where a moved file's `../foo` link no longer resolves.
 
+## The shallow refusal
+
+**A shallow clone cannot answer a question about history, so none is asked there.** A shallow clone holds
+commits down to a depth only. A read that walks past it answers as though the missing commits never
+existed — no freeze, not merged, nothing since a recorded commit, a recorded commit rewritten — and an
+answer from inside the depth is no better, because nothing tells the reader which case it is in.
+`${CLAUDE_PLUGIN_ROOT}/scripts/full-history.sh <path>` asks version control whether the repository holding
+`<path>` is a shallow clone: with full history it exits `0` and prints nothing; shallow, it exits `2` with
+one line naming `git fetch --unshallow`; where version control cannot say, it exits `2` with one line naming
+the reason and no fetch, since none would cure it. It never exits `1`, and it
+judges the path it is given, never the folder it sits in, since a project runs it from the plugin's
+installed copy, which has no history of its own.
+
+**Who runs it.** The freeze lookup, the checklist ledger and the release check run it themselves, before
+reading or writing anything. An instruction page runs it, as
+`bash ${CLAUDE_PLUGIN_ROOT}/scripts/full-history.sh .`, before each walk of history it prescribes — a list
+of commits since a recorded commit, a test of whether a recorded commit was rewritten or merged, a count of
+recent activity, a three-dot diff — and before every plan freeze is committed, so **no plan freeze is
+recorded in a shallow clone**. A read of the head commit alone, its id or its tree, walks no history and
+runs none.
+
+**Its exit `2` is a could-not-run, never an answer.** Stop, cure what its line names — the fetch, in a
+shallow clone — and run the step again. Nothing is computed from the cut history in between, and no absence read from it — no freeze, not
+merged, nothing ahead — is reported or recorded.
+
 ## The plan freeze
 
 **A plan is frozen by a commit.** At each design-review GO, once the design author has worked the GO's
 notes, if any, into the design or the working plan, the orchestrator has found each one there and that
 change is committed, the design author writes the design's **approval stamp** in a pass of its own. The
-orchestrator then commits it, without asking and on either design shape, in one commit whose message ends
+orchestrator then commits it, without asking and on either design shape, once
+[§ The shallow refusal](#the-shallow-refusal) passes, in one commit whose message ends
 with the trailer `Plan-Freeze: <spec-base>`, `<spec-base>` being the spec's file name without `.spec.md`,
 staging by name beside it any plan document still uncommitted — the spec, the design, the record of
 declared links, the record of accepted findings when the task wrote one. **A freeze is always its own
@@ -468,14 +494,15 @@ Implementation does not begin on a plan with no freeze, nor on a new-shape plan 
 another freeze, and the implementation step's first action checks both.
 
 **The change since the freeze** is computed by `${CLAUDE_PLUGIN_ROOT}/scripts/plan-freeze.sh`: `find` names
-the plan's latest freeze — the latest commit reachable from the branch head whose trailers carry
-`Plan-Freeze` with exactly the plan's spec base, so another plan's freeze on the same branch is never
-matched; `show` prints a document's text at it; `diff` prints each named document's change since it, then
+the plan's latest freeze — among the commits reachable from the branch head whose trailers carry
+`Plan-Freeze` with exactly the plan's spec base, the one no other of them descends from, whatever their
+commit times, so another plan's freeze on the same branch is never matched; `show` prints a document's text at it; `diff` prints each named document's change since it, then
 a verdict line. A document is compared wherever it now sits, so the move into the archive is no change,
 and uncommitted corrections count. **Three outcomes,
 and the third is never the second:** `changed`, `unchanged`, and could-not-compute — no freeze reachable,
-a freeze that does not hold the document, no work tree, a tool missing — which every party reading the
-change reports with its reason and none reads as unchanged.
+two freezes neither of which descends from the other, a shallow clone, a freeze that does not hold the
+document, no work tree, a tool missing — which every party reading the change reports with its reason and
+none reads as unchanged.
 
 **Who reads it.** Every review round of the task, post-push fix rounds included, rules on each changed design
 hunk ([`${CLAUDE_PLUGIN_ROOT}/agents/self-review.md`](${CLAUDE_PLUGIN_ROOT}/agents/self-review.md#instructions),

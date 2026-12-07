@@ -14,9 +14,10 @@ HERE=$(cd -- "$(dirname -- "$0")" && pwd)
 HOOK="${HERE}/loop-index.sh"
 WRAP="${HERE}/loop-window-prefix.sh"
 HOOKS_JSON="${HERE}/../hooks.json"
-PASS=0; FAIL=0
+PASS=0; FAIL=0; CANNOT=0
 ok()  { PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 bad() { FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$1"; }
+cannot() { CANNOT=$((CANNOT+1)); printf '  COULD NOT RUN %s\n' "$1"; }
 check(){ if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (want [$3], got [$2])"; fi; }
 has()  { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1 (missing [$3] in [$2])" ;; esac; }
 hasnt(){ case "$2" in *"$3"*) bad "$1 (unexpected [$3])" ;; *) ok "$1" ;; esac; }
@@ -702,7 +703,7 @@ mkdir -p "$UW"
 chmod 500 "$UW"
 UWTMP="${WORK}/uwtmp"; mkdir -p "$UWTMP"
 if [ -w "$UW" ]; then
-  bad "precondition: a chmod 500 ledger dir is still writable here, so this case cannot run"
+  cannot "precondition: a chmod 500 ledger dir is still writable here, so this case cannot run"
 else
   ok "precondition: the ledger dir really is unwritable"
   uw_fire() { # -> rc in UWRC, stderr in $WORK/uwerr
@@ -747,5 +748,6 @@ check "the entry point the hook invokes by full path is executable" \
 check "no hook names the earlier-detector control" \
       "$(grep -c 'loop-window-prefix' "$HOOKS_JSON")" "0"
 
-printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
-[ "$FAIL" -eq 0 ]
+printf '\n%s passed, %s failed, %s could not run\n' "$PASS" "$FAIL" "$CANNOT"
+[ "$FAIL" -eq 0 ] || exit 1
+[ "$CANNOT" -eq 0 ] || exit 2

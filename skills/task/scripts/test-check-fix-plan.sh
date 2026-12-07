@@ -24,6 +24,7 @@ GATE="${HERE}/check-fix-plan.sh"
 REPO=$(cd -- "${HERE}/../../.." && pwd)
 PASS=0
 FAIL=0
+CANNOT=0
 
 # --- the suite's sandbox, set ONCE for every leg ------------------------------
 # The gate writes a verdict row on every escalation, pre-apply ones included,
@@ -55,6 +56,7 @@ DEFAULT_VJ_BEFORE=$(default_vj_rows)
 
 ok()    { PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 bad()   { FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$1"; }
+cannot(){ CANNOT=$((CANNOT+1)); printf '  COULD NOT RUN %s\n' "$1"; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (want [$3], got [$2])"; fi; }
 has()   { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1 -- expected [$3] in [$2]" ;; esac; }
 hasnt() { case "$2" in *"$3"*) bad "$1 -- did not expect [$3]" ;; *) ok "$1" ;; esac; }
@@ -1240,7 +1242,8 @@ printf '\n== T1-ZL the record verb and the verdict ledger ==\n'
 # own, so an absent jq means no row is built and every leg below would measure
 # nothing. Named rather than skipped silently.
 if command -v jq >/dev/null 2>&1; then ok "jq is present, so a verdict row can be built"
-else bad "jq is ABSENT: no verdict row can be built, so every T1-ZL leg below measures nothing"; fi
+else cannot "jq is ABSENT: no verdict row can be built, so the T1-ZL legs below cannot run"; fi
+if command -v jq >/dev/null 2>&1; then
 
 # The verdict file is a SIBLING of the loop ledger's directory, derived from
 # HARNESS_LOOP_DIR so a sandboxed suite stays sandboxed. A single row planted in
@@ -1610,6 +1613,8 @@ if [ -f "$SUITE_VJ" ]; then SUITE_ROWS=$(grep -c . "$SUITE_VJ"); fi
 if [ "$SUITE_ROWS" -gt 0 ]; then ok "the escalating legs' rows landed in the suite's sandbox (${SUITE_ROWS})"
 else bad "the escalating legs' rows landed in the suite's sandbox -- nothing at ${SUITE_VJ}, so the next assertion measures nothing"; fi
 check "and the real ledger has the row count it had before the suite ran" "$(default_vj_rows)" "$DEFAULT_VJ_BEFORE"
+fi
 
-printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
-[ "$FAIL" -eq 0 ]
+printf '\n%s passed, %s failed, %s could not run\n' "$PASS" "$FAIL" "$CANNOT"
+[ "$FAIL" -eq 0 ] || exit 1
+[ "$CANNOT" -eq 0 ] || exit 2

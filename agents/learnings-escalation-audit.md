@@ -119,7 +119,7 @@ For every `Kind: validation` entry:
 2. **Escalation conjunct** — `Escalated?` is `no`.
 3. **Instruction-file activity conjunct** — ≥1 commit touching the audited surface since entry-date.
 
-Compute activity with `git log --since=<entry-date> -- AGENTS.md ai-docs/ skills/ agents/ rules/ docs/`. Constrain the path list to the surface the `Rule:` line names when specific (e.g. `Rule:` names `/context-reset` → constrain to `${CLAUDE_PLUGIN_ROOT}/skills/context-reset/`); fall back to whole corpus when `Rule:` is ambiguous.
+Run `bash ${CLAUDE_PLUGIN_ROOT}/scripts/full-history.sh .` first: a shallow clone's log counts only the commits inside its depth, so on its exit `2` this conjunct has no answer, no entry is flagged on it, and the report carries the line it printed. Then compute activity with `git log --since=<entry-date> -- AGENTS.md ai-docs/ skills/ agents/ rules/ docs/`. Constrain the path list to the surface the `Rule:` line names when specific (e.g. `Rule:` names `/context-reset` → constrain to `${CLAUDE_PLUGIN_ROOT}/skills/context-reset/`); fall back to whole corpus when `Rule:` is ambiguous.
 
 All three conjuncts hold → emit `🌱 Stale-validation`. Fewer → no flag.
 

@@ -6,8 +6,11 @@
 # Run:  run-checks.sh [--root <dir>] [--list | --only <member>[,<member>...]]
 #       Members are named as --list prints them.
 # Exit: 0 every member passed
-#       1 at least one member failed, is missing, or the list drifted
-#       2 cannot run (a required tool absent, a root that is not this repo, a
+#       1 at least one member failed, is missing, or the list drifted -- an
+#         exit 2 from a member that does not parse, or that ends on bash's or
+#         grep's report of its own error, is a failure (see own_error)
+#       2 no member failed, but one could not run (it exited 2), or this script
+#         could not run (a required tool absent, a root that is not this repo, a
 #         usage error) -- which is NOT a pass
 #
 # WHY THIS EXISTS. The list in AGENTS.md § Build & Test is ~28 members, and the
@@ -48,8 +51,7 @@
 #
 # NOT IN SCOPE: the three delivery gates (install smoke, release check, upgrade
 # smoke). They answer "does this reach a consumer", run once before a PR rather
-# than before every commit, need the `claude` CLI, and exit 2 when they cannot
-# run. Keeping them out means this script's rc 2 has exactly one meaning.
+# than before every commit, and need the `claude` CLI.
 
 set -uo pipefail
 
@@ -276,7 +278,7 @@ inventory_findings() {
   stray_checks | sed 's|^|a tracked check script that is neither a member nor exempt: |'
 }
 
-PASSED=0; FAILED=0; FAILED_NAMES=''
+PASSED=0; FAILED=0; FAILED_NAMES=''; CANNOT=0; CANNOT_NAMES=''
 # Which names reported a verdict, in order. Read after the member loop: the
 # totals cannot show a member that never ran if another ran twice in its place.
 REPORTED=''
@@ -292,6 +294,14 @@ report_fail() {
   FAILED_NAMES="${FAILED_NAMES}${FAILED_NAMES:+, }$1"
   REPORTED="${REPORTED}${REPORTED:+ }$1"
   printf 'FAIL %s%s\n' "$1" "${2:+ — $2}"
+  if [ -n "${3:-}" ]; then printf '%s\n' "$3" | sed 's/^/     | /'; fi
+  return 0
+}
+report_cannot() {
+  CANNOT=$((CANNOT+1))
+  CANNOT_NAMES="${CANNOT_NAMES}${CANNOT_NAMES:+, }$1"
+  REPORTED="${REPORTED}${REPORTED:+ }$1"
+  printf 'COULD NOT RUN %s%s\n' "$1" "${2:+ — $2}"
   if [ -n "${3:-}" ]; then printf '%s\n' "$3" | sed 's/^/     | /'; fi
   return 0
 }
@@ -351,12 +361,43 @@ inventory_member() {
   else report_fail gate-inventory "the derived list and AGENTS.md disagree" "$out"; fi
 }
 
+# bash exits 2 on a parse error, and a member under `set -e` aborts with the 2
+# that `[` or grep returns for an error of its own -- the status a member gives
+# when it could not run. So a member that does not parse is a failure, and so is
+# one whose output ENDS on bash's report of a `[` or `test` error on one of its
+# own lines, or on grep's (`grep: …`, BSD grep's `usage: grep …`, GNU grep's
+# `Try 'grep --help' …`), because that is how an abort ends. The ending is the
+# last line not indented: BSD grep's usage continues on indented lines. The same
+# reports mid-run are not an ending -- a leg reading a file a missing tool never
+# wrote prints them -- and neither is a builtin's report before an `exit 2` the
+# member chose (`<member>: line N: cd: …`).
+own_error() { # <rel> <output>
+  local line end=''
+  bash -n "$ROOT/$1" 2>/dev/null || return 0
+  while IFS= read -r line; do
+    case $line in [[:space:]]*|'') ;; *) end=$line ;; esac
+  done <<OUT_EOF
+$2
+OUT_EOF
+  case $end in
+    "$1: line "*": [: "*|"$1: line "*": test: "*|'grep: '*|'usage: grep'*|'Try '?"grep --help' "*) return 0 ;;
+  esac
+  return 1
+}
+
 script_member() {
   local name=$1 rel=$2 out rc t0=$SECONDS
   if [ ! -f "$ROOT/$rel" ]; then report_missing "$name" "$rel is absent, and absence is not a pass"; return 0; fi
   out=$(cd "$ROOT" && bash "$rel" 2>&1); rc=$?
-  if [ "$rc" -eq 0 ]; then report_ok "$name" "$((SECONDS-t0))s"
-  else report_fail "$name" "rc $rc, $((SECONDS-t0))s" "$out"; fi
+  case $rc in
+    0) report_ok "$name" "$((SECONDS-t0))s" ;;
+    2) if own_error "$rel" "$out"; then
+         report_fail "$name" "rc 2 from bash or grep reporting the member's own error, $((SECONDS-t0))s" "$out"
+       else
+         report_cannot "$name" "rc 2, $((SECONDS-t0))s" "$out"
+       fi ;;
+    *) report_fail "$name" "rc $rc, $((SECONDS-t0))s" "$out" ;;
+  esac
 }
 
 SELECTED=''
@@ -444,10 +485,11 @@ SUITES_EOF
 # The counts are part of the verdict, not decoration: "0 failed" over a member
 # set that quietly shrank is the false green this whole script is built against.
 suite_count=$(derived_suites | sed '/^$/d' | wc -l | tr -d ' ')
-printf '\n%s ok, %s failed — %s suites derived from the tree%s\n' "$PASSED" "$FAILED" "$suite_count" \
+printf '\n%s ok, %s failed, %s could not run — %s suites derived from the tree%s\n' \
+  "$PASSED" "$FAILED" "$CANNOT" "$suite_count" \
   "${ONLY:+; --only selected $(printf '%s\n' $SELECTED | wc -l | tr -d ' ') names, so the full list was NOT run}"
-if [ "$FAILED" -gt 0 ]; then
-  printf 'failed: %s\n' "$FAILED_NAMES"
-  exit 1
-fi
+[ "$FAILED" -eq 0 ] || printf 'failed: %s\n' "$FAILED_NAMES"
+[ "$CANNOT" -eq 0 ] || printf 'could not run: %s\n' "$CANNOT_NAMES"
+[ "$FAILED" -eq 0 ] || exit 1
+[ "$CANNOT" -eq 0 ] || exit 2
 exit 0

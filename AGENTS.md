@@ -26,8 +26,10 @@ This repo ships instruction files and shell scripts; it has no compiler.
 instruction files.
 
 **`bash scripts/run-checks.sh` runs every one of them in a single call**, reporting a verdict per member
-and exiting 0 only when all passed (1 on any failure or list drift, 2 when it could not run — which is
-not a pass). Prefer it: the no-masking rule forbids piping a gate, so running the list by hand costs one
+and exiting 0 only when all passed (1 on any failure or list drift, including an exit 2 from a member that
+does not parse or ends on bash's or grep's report of its own error; otherwise 2 when a member exited 2 or
+the runner itself could not run — which is not a pass), counting a member that could not run apart from
+one that failed. Prefer it: the no-masking rule forbids piping a gate, so running the list by hand costs one
 bare tool call per member, and at the context a review round actually reaches, the re-read term alone is
 roughly $0.20 a call. A checked-in script is where that rule explicitly permits the chain. The
 enumeration below stays, for two reasons: it carries the rationale for each check's exact spelling, and
@@ -72,7 +74,7 @@ is the same commands.
    `scripts/test-check-readme-update.sh`, `scripts/test-loop-metrics.sh`,
    `scripts/test-bin-of.sh`, `scripts/test-loop-grid.sh`, `scripts/test-loop-corpus.sh`,
    `scripts/test-tree-digest.sh`, `scripts/test-checklist-ledger.sh`, `scripts/test-human-findings.sh`,
-   `scripts/test-plan-archive.sh`, `scripts/test-plan-freeze.sh`,
+   `scripts/test-plan-archive.sh`, `scripts/test-plan-freeze.sh`, `scripts/test-full-history.sh`,
    `hooks/lib/test-harness-managed.sh`, `hooks/lib/test-loop-index.sh`,
    `hooks/lib/test-loop-agent-mark.sh`, `hooks/lib/test-ledger-write.sh`,
    `hooks/lib/test-loop-verdict.sh`, `hooks/lib/test-skill-gate.sh`,
@@ -85,7 +87,7 @@ is the same commands.
    `scripts/test-check-plan-invariants.sh`, `scripts/test-check-propagation-patterns.sh`,
    `scripts/test-check-spec-criteria.sh`, `scripts/test-check-release.sh`,
    `scripts/test-check-plan-convergence.sh`, `scripts/test-check-plan-links.sh`,
-   `scripts/test-hook-behaviour.sh`,
+   `scripts/test-hook-behaviour.sh`, `scripts/test-default-branch-hooks.sh`,
    `scripts/test-run-checks.sh`, `scripts/test-check-method-purity.sh`,
    `scripts/test-check-instruction-size.sh`, `scripts/test-check-vocabulary.sh`.
    **Both hazards in this item are mechanised by `scripts/run-checks.sh`**, which reports the processed
@@ -161,13 +163,20 @@ walks an upgrade against a *pre-existing* install:
 6. `bash scripts/test-install-smoke.sh` — installs the working tree as a plugin in a throwaway
    `$CLAUDE_CONFIG_DIR` and requires `✔ enabled` plus a full component inventory. Catches "installs but
    refuses to load". Requires the `claude` CLI; **exits 2 when it cannot run, which is not a pass.**
-7. `bash scripts/check-release.sh` — refuses a branch that changed shipped content without bumping
-   `.claude-plugin/plugin.json`. Catches "merged but never delivered", which a sandbox install cannot see
-   by construction. Run it before opening a PR. When its base is a remote-tracking ref — the default, the remote's
-   default branch (`origin/main` here), is one — it **needs the remote reachable**: a base that is not the remote's current tip
-   reads the default branch's own changes and bump as this branch's, so a stale or unreachable base
-   **exits 2 naming the fetch, which is not a pass.** A commit id or a local branch as the base is read as
-   given, with no remote contact.
+7. `bash scripts/check-release.sh` — refuses a branch that changed shipped content without raising
+   `.claude-plugin/plugin.json`'s version above the base tip's, each field compared as a number. Catches
+   "merged but never delivered", which a sandbox install cannot see by construction. Run it before opening
+   a PR. What changed is measured from the fork point — the newest commit the branch shares with the base —
+   to the working tree, so no rebase is needed; a new file not yet added counts unless git ignores it.
+   The default base is `origin/` and the `Default branch` row
+   of § VCS, else `origin/HEAD`'s branch, else `main`. When its base is a remote-tracking ref it **needs
+   the remote reachable**: a base that is not the remote's current tip reads the default branch's own
+   changes and bump as this branch's, so a stale or unreachable base **exits 2 naming the fetch, which is
+   not a pass** — as do a shallow clone, a base the clone lacks, a read that fails, and an `origin/HEAD`
+   naming another branch than that row, each naming what cures it. A commit id or a local branch as the
+   base is read as given, with no remote contact, once the clone is shown to hold it. It **needs `jq`** to
+   compare versions: with shipped content changed and no `jq` on the PATH it exits 2 naming `jq`, which is
+   not a pass.
 8. `bash scripts/test-upgrade-smoke.sh` — extracts `README.md`'s own documented update commands and runs
    them against a deliberately lowered install, then requires the installed copy to have moved.
    Catches "the documented procedure reports success and upgrades nothing" — invisible to gate 6, which
@@ -206,7 +215,7 @@ at that heading.
 
 | Touched path | Selects |
 |---|---|
-| `hooks/hooks.json` | `scripts/test-hook-behaviour.sh`, `propagation-patterns`, `plan-invariants`, `scripts/test-plugin-manifest.sh` |
+| `hooks/hooks.json` | `scripts/test-hook-behaviour.sh`, `scripts/test-default-branch-hooks.sh`, `propagation-patterns`, `plan-invariants`, `scripts/test-plugin-manifest.sh` |
 | `hooks/hooks.json` | `hooks/lib/test-harness-managed.sh`, `hooks/lib/test-loop-index.sh`, `hooks/lib/test-loop-verdict.sh` |
 | `hooks/hooks.json` | `hooks/lib/test-loop-agent-mark.sh`, `hooks/lib/test-skill-gate.sh`, `hooks/lib/test-plan-invariants-guard.sh` |
 | `hooks/hooks.json`, `docs/glossary.md` | `hooks/lib/test-glossary-context.sh` |
@@ -214,13 +223,21 @@ at that heading.
 | `README.md` | `readme-update` |
 | `docs/plan-invariants.md`, any instruction file on the surfaces it examines, `hooks/lib/plan-invariants-guard.sh` | `plan-invariants` |
 | `AGENTS.md` § Build & Test, or a `test-*.sh` added or removed | `gate-inventory`, `scripts/test-run-checks.sh` |
+| `hooks/lib/test-gate-record.sh`, `hooks/lib/test-ledger-write.sh`, `hooks/lib/test-loop-agent-mark.sh`, `hooks/lib/test-loop-index.sh`, `hooks/lib/test-loop-verdict.sh`, `scripts/test-plan-archive.sh`, `scripts/test-hook-behaviour.sh`, `scripts/test-check-plan-convergence.sh`, `skills/task/scripts/test-check-fix-plan.sh` — the suites whose exit lines it reads, all but the last of which it runs where a leg cannot run | `scripts/test-run-checks.sh` |
 | `hooks/lib/loop-*`, `scripts/bin-of.jq`, `ai-docs/fixtures/loop-corpus/` | `scripts/test-loop-grid.sh`, `scripts/test-loop-corpus.sh` |
 | `scripts/tree-digest.sh` | `scripts/test-checklist-ledger.sh`, `hooks/lib/test-gate-record.sh` |
 | `scripts/plan-freeze.sh` | `scripts/test-checklist-ledger.sh` |
+| `scripts/full-history.sh` | `scripts/test-plan-freeze.sh`, `scripts/test-checklist-ledger.sh`, `scripts/test-check-release.sh` |
+| `scripts/ref-current.sh`, `hooks/lib/default-branch.sh` | `scripts/test-check-release.sh` |
+| `scripts/ref-current.sh` — the freeze lookup asks it which remote a fetch names | `scripts/test-plan-freeze.sh`, `scripts/test-checklist-ledger.sh` |
+| `skills/improve/SKILL.md`, `hooks/lib/default-branch.sh` | `scripts/test-fold.sh` |
+| `hooks/lib/default-branch.sh` — branch protection and the diff-range guard call it | `scripts/test-hook-behaviour.sh`, `scripts/test-default-branch-hooks.sh` |
+| `.claude/settings.json`, `templates/project/.claude/settings.json` | `scripts/test-hook-behaviour.sh` |
 | `scripts/check-plan-convergence-holding.py` | `scripts/test-check-plan-links.sh` |
 | `scripts/deliberate-absence.sh` | `scripts/test-check-plan-links.sh`, `scripts/test-check-plan-convergence.sh`, `scripts/test-plan-archive.sh` |
 | `docs/plan-invariants.md`, `ai-docs/plans/done/` | `scripts/test-plan-archive.sh` |
 | `hooks/lib/gate-pattern.sh` | `hooks/lib/test-gate-record.sh`, `scripts/test-hook-behaviour.sh`, `hooks/lib/test-harness-managed.sh` |
+| `hooks/lib/gate-record.sh` | `scripts/test-hook-behaviour.sh` |
 | any tracked text file — the foreign-identifier leg reads the whole tree | `method-purity` |
 | any file the vocabulary check reads — the glossary, every file under `docs/`, `skills/`, `agents/`, `rules/`, `hooks/`, `scripts/` or `templates/project/`, and `AGENTS.md`, `ai-docs/context.md`, `ai-docs/learnings/README.md`, `README.md`, `.claude-plugin/*.json` | `vocabulary` |
 | `hooks/lib/glossary-names.sh` | `scripts/test-check-vocabulary.sh` |
@@ -238,7 +255,7 @@ at that heading.
 | Branch naming | `<TICKET-KEY>-<slug>`, or `chore/<slug>` for work with no issue |
 | Ticket key format | `GH-<issue number>` |
 | Review surface | GitHub PR via `gh` |
-| Merge style | `squash` |
+| Merge style | `merge-commit` |
 | Posting commands | `gh pr create --title -t --body -b --body-file:file -F:file --fill:unread -f:unread --fill-first:unread --fill-verbose:unread --recover:unread --template:unread -T:unread --editor:unread -e:unread` `gh pr new --title -t --body -b --body-file:file -F:file --fill:unread -f:unread --fill-first:unread --fill-verbose:unread --recover:unread --template:unread -T:unread --editor:unread -e:unread` `gh pr edit --title -t --body -b --body-file:file -F:file` `gh pr comment --body -b --body-file:file -F:file --editor:unread -e:unread` `gh pr review --body -b --body-file:file -F:file` `gh pr close --comment -c` `gh pr reopen --comment -c` `gh issue create --title -t --body -b --body-file:file -F:file --recover:unread --template:unread -T:unread --editor:unread -e:unread` `gh issue new --title -t --body -b --body-file:file -F:file --recover:unread --template:unread -T:unread --editor:unread -e:unread` `gh issue edit --title -t --body -b --body-file:file -F:file` `gh issue comment --body -b --body-file:file -F:file --editor:unread -e:unread` `gh issue close --comment -c` `gh issue reopen --comment -c` — the commands that post text to the review surface or the tracker, each command under every name it answers to, as its leading words and the flags carrying the text, each flag in every spelling the command takes; a flag ending in :file names a file holding it, and a flag ending in :unread takes the text from somewhere the line does not show, so a post carrying it is a could-not-run. The plain-words check reads that text before it is posted |
 | Diagram form | `mermaid` — Mermaid, which GitHub renders in a PR description and in a committed Markdown file |
 | File link form | `https://github.com/JeriC4o/agent-harness/blob/<ref>/<path>` — GitHub's address of a file at a branch or a commit; a pull request's commits stay reachable under its own `refs/pull/<N>/head` after its branch is deleted |
