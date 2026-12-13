@@ -17,7 +17,7 @@ trap 'chmod -R u+rwX "$D" 2>/dev/null; rm -rf "$D"' EXIT
 
 P="$D/plugin"
 mkdir -p "$P/hooks/lib" "$P/scripts" "$P/skills/x/scripts"
-cp "$HERE/gate-record.sh" "$HERE/gate-pattern.sh" "$HERE/ledger-write.sh" "$P/hooks/lib/"
+cp "$HERE/gate-record.sh" "$HERE/gate-pattern.sh" "$HERE/ledger-write.sh" "$HERE/notice-queue.sh" "$P/hooks/lib/"
 cp "$ROOT/scripts/tree-digest.sh" "$P/scripts/"
 printf 'exit 0\n' > "$P/skills/x/scripts/check-y.sh"
 H="$P/hooks/lib/gate-record.sh"
@@ -340,6 +340,13 @@ if [ -w "$D/ro" ]; then cannot "the read-only fixture is writable; the leg measu
   OUT=$(HARNESS_LOOP_DIR="$D/ro/x" TMPDIR="$D" bash "$H" < "$D/pay.json" 2> "$D/err"); RC=$?
   same "an unwritable ledger still exits 0" "$RC" 0
   has "and still tells the agent" "$OUT" "[gate-record] scripts/test-a.sh"
+  # GH-197. The ledger alarm is queued for loop-index.sh to deliver; were it
+  # printed here it would be a second object beside this hook's own, and the
+  # host would read neither.
+  same "in exactly one JSON object on stdout" "$(printf '%s' "$OUT" | jq -s 'length' 2>/dev/null)" 1
+  same "with nothing on stderr" "$(wc -c < "$D/err" | tr -d ' ')" 0
+  has "and the alarm waits in the queue for the main agent" \
+    "$(find "$D" -path '*harness-notices-ro/agent-main/*' -type f -exec cat {} + 2>/dev/null)" "LOOP DETECTION IS DISABLED"
 fi
 fire PreToolUse 'bash scripts/test-a.sh'
 same "an unexpected event records nothing" "$OUT" ""

@@ -235,10 +235,14 @@ drive() { # $1 hook, $2 fixture basename, $3 K ("default" = the shipped setting)
   else
     OUT=$(payload "$4" "$5" "${6:-}" | HARNESS_LOOP_TAIL="$3" "$1" 2>"$ERRF")
   fi
-  # The signal is read off the stderr marker rather than off the prose or off the
-  # ledger: the fixtures carry verdict rows of their own, so "the last verdict
-  # row" is not necessarily the one this run wrote.
-  SIG=$(sed -n 's/^\[loop-index\] \([a-z-]*\):.*/\1/p' "$ERRF" | tail -1)
+  # The signal is read off the marker that opens additionalContext rather than
+  # off the prose or off the ledger: the fixtures carry verdict rows of their
+  # own, so "the last verdict row" is not necessarily the one this run wrote.
+  # That marker was a stderr line until GH-197 -- a line the host discards at
+  # exit 0 -- and now rides in the one object on stdout, first, before any
+  # queued notice.
+  SIG=$(printf '%s' "$OUT" | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null \
+        | sed -n '1s/^\[loop-index\] \([a-z-]*\):.*/\1/p')
 }
 
 score() { # $1 expect, $2 desc, $3 mode

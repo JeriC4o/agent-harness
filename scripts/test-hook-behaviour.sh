@@ -30,11 +30,12 @@
 # that ran and did nothing and by one that never ran. The trigger table below
 # is therefore a deliverable, not scaffolding.
 #
-# STDOUT AND STDERR ARE CAPTURED SEPARATELY. loop-index.sh writes a line to
-# stderr AND its decision JSON to stdout; `jq -e` over the merged stream returns
-# rc 5 on the concatenation while the same expression over stdout alone returns
-# rc 0. The absence assertion runs over the concatenation, the jq markers over
-# stdout alone.
+# STDOUT AND STDERR ARE CAPTURED SEPARATELY. A refusal speaks on stderr at exit
+# 2; everything else a hook says has to be ONE JSON object on stdout, because
+# Claude Code discards stderr from a hook that exits 0 (GH-197). The absence
+# assertion runs over the concatenation, the jq markers over stdout alone, and
+# every jq marker first requires stdout to hold exactly one object -- a second
+# object, or text before it, turns the whole of stdout into plain text.
 #
 # A HOOK THAT ERRORS LOOKS EXACTLY LIKE A HOOK THAT FIRED, so no assertion here
 # is "output is non-empty". A path-pattern probe in this task reported all twelve paths
@@ -54,6 +55,10 @@ check(){ if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (want [$3], got [$2])"; 
 
 WORK=$(mktemp -d); trap 'chmod -R u+rwX "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT INT TERM
 OUT="${WORK}/out"; ERR="${WORK}/err"
+# The loop hooks keep notices for an agent's next tool call under the temp dir,
+# keyed by session id. Pointed into the work tree so a run of this suite neither
+# leaves notices behind nor drains ones an earlier run left.
+export TMPDIR="${WORK}/tmp"; mkdir -p "$TMPDIR"
 
 cmd_of(){ # <event> <matcher> <index>
   jq -r --arg e "$1" --arg m "$2" --argjson i "$3" \
@@ -64,6 +69,21 @@ cmd_of(){ # <event> <matcher> <index>
 # of the tool output above it; anchoring on byte 0 would make every marker a
 # property of that blank line instead.
 first_line(){ awk 'NF{print; exit}' "$1"; }
+
+# Delivery, GH-197: at exit 0 the host reads stdout as JSON only when it is ONE
+# object and nothing else. Two objects, or text before one, is plain text.
+one_object(){ # <label>  -- reads $OUT
+  if [ "$(jq -s 'length' "$OUT" 2>/dev/null)" = 1 ] && [ "$(jq -r 'type' "$OUT" 2>/dev/null)" = object ]; then
+    ok "$1: stdout is exactly one JSON object"; return 0
+  fi
+  bad "$1: stdout is not exactly one JSON object: [$(head -c 200 "$OUT")]"; return 1
+}
+prefixed(){ # <label> <text> <marker>
+  case "$2" in
+    "$3"*) ok "$1" ;;
+    *) bad "$1 ([${2:0:160}] does not start with [$3])" ;;
+  esac
+}
 
 anchored(){ # <label> <file> <marker>
   got=$(first_line "$2")
@@ -157,11 +177,15 @@ SM_DISTINCT=$(jq -r '.hooks[][] | .hooks[] | .statusMessage // "<none>"' "$HOOKS
 # prefix, or a jq-extracted field read from stdout -- never a bare bracket and
 # never a bare `BLOCKED:`. Six commands share that prefix and three share
 # `[loop-index]`; for those three the separator is the SECOND FIELD after the
-# bracket, not the stream, because loop-index.sh and loop-verdict.sh BOTH write
-# a `[loop-index] ...` line to stderr.
+# bracket, because loop-index.sh and loop-verdict.sh BOTH open their text with
+# `[loop-index] ...`.
 #
 # Fields: event | matcher | index | trigger-id | stream | marker
-# stream: out = stdout, err = stderr, jq = a jq field read from stdout alone,
+# stream: out = stdout, err = stderr (a refusal at exit 2), jq = a jq field read
+#         from stdout alone, ctx = additionalContext in one object whose
+#         hookEventName is the event, sys = systemMessage in one object carrying
+#         nothing that continues a turn, ask = an `ask` whose own reason opens
+#         with the marker and whose additionalContext opens with ASK_CONTEXT,
 #         none = an accepted non-emitter proved behaviourally below.
 # ---------------------------------------------------------------------------
 TABLE='SessionStart|-|0|session|jq|REQUIRED SESSION START: read
@@ -172,7 +196,7 @@ SessionStart|startup|clear|compact|3|glossary_piece|jq|Glossary of the harness, 
 SessionStart|startup|clear|compact|4|glossary_piece|jq|Glossary of the harness, part 5 of
 PreToolUse|Agent|0|glossary_brief|brief|The harness glossary follows.
 PreToolUse|Bash|0|commit_on_default|err|BLOCKED: git commit/push on
-PreToolUse|Bash|1|commit_dirty_learnings|err|[auto-stage-learnings]
+PreToolUse|Bash|1|commit_dirty_learnings|ctx|[auto-stage-learnings]
 PreToolUse|Bash|2|find_home|err|BLOCKED: broad find/bfs/grep -r over
 PreToolUse|Bash|3|coauthor_trailer|err|BLOCKED: git commit message contains a Co-Authored-By trailer.
 PreToolUse|Bash|4|three_dot_diff|err|BLOCKED: `git diff <base>...HEAD` on a branch with NO commits yet
@@ -181,25 +205,27 @@ PreToolUse|Bash|6|piped_gate|err|BLOCKED: a gate (build / test / lint / format /
 PreToolUse|Bash|7|plan_inv_shell|jq|CONFIRM: this command writes to a protected plan-invariants page
 PreToolUse|Bash|8|plain_post|jq|[plain-words] This post was not sent
 PreToolUse|AskUserQuestion|0|plain_question|jq|[plain-words] This question was not sent
-PreToolUse|Edit|Write|0|member_path|err|[propagation-rule-reminder] You are editing
-PreToolUse|Edit|Write|1|learnings_headers|err|[archive-protection-reminder]
+PreToolUse|Edit|Write|0|member_path|ctx|[propagation-rule-reminder] You are editing
+PreToolUse|Edit|Write|1|learnings_headers|ctx|[archive-protection-reminder]
 PreToolUse|Edit|Write|2|plan_inv_edit|jq|CONFIRM: this edit changes a required section on a protected plan-invariants page
 PreToolUse|Skill|0|skill_task_main|jq|CONFIRM: /task starts the full ordered workflow
-PreToolUse|*|0|repeated_call|jq|[loop-index] this exact call (same tool, same arguments) has run
-PostToolUse|Write|Edit|0|misplaced_append|err|[learnings-append-check]
+PreToolUse|*|0|repeated_call|ask|[loop-index] this exact call (same tool, same arguments) has run
+PostToolUse|Write|Edit|0|misplaced_append|ctx|[learnings-append-check]
 PostToolUse|Write|Edit|1|broken_sh|err|[sh-syntax-check]
 PostToolUse|Bash|0|gate_pass|jq|[gate-record] scripts/test-thing.sh exited zero; tree digest
 PostToolUse|*|0|result_ok|none|
-Stop|-|0|turn_verdict|err|[loop-index] coarse repeat:
+Stop|-|0|turn_verdict|sys|[loop-index] coarse repeat in the turn that just ended:
 Stop|-|1|plain_turn|jq|[plain-words] Your reply this turn
 SubagentStart|-|0|agent_mark|none|
-SubagentStop|-|0|turn_verdict_sub|err|[loop-index] coarse repeat:
+SubagentStop|-|0|turn_verdict_sub|sys|[loop-index] coarse repeat in a subagent (Explore)
 PostToolUseFailure|*|0|result_fail|none|
 PostToolUseFailure|Bash|0|gate_fail|jq|[gate-record] scripts/test-thing.sh exited non-zero; tree digest '
 
-# loop-index.sh emits TWICE and its stderr line is the half its own comment
-# calls load-bearing, so it carries a second marker row of its own.
-EXTRA_MARKER='[loop-index] loop: '
+# loop-index.sh says it TWICE in one object: the `ask` reason goes to the
+# permission prompt, which an allow-listed call never shows, so the same sentence
+# rides in additionalContext as well -- the half that reaches the agent. It
+# carries a second marker of its own.
+ASK_CONTEXT='[loop-index] loop: '
 BP_NOTICE='[branch-protection] No default branch is known here'
 
 LEDGER="${WORK}/loops"
@@ -299,7 +325,10 @@ payload_for(){ # <trigger-id>  -> prints the payload, and may prepare fixture st
         '{"type":"assistant","message":{"content":[{"type":"text","text":"The gadget book is updated."}]}}' > "$PLAIN_T"
       jq -nc --arg t "$PLAIN_T" '{session_id:"s-plain-t", hook_event_name:"Stop", transcript_path:$t, stop_hook_active:false, last_assistant_message:"The gadget book is updated."}' ;;
     turn_verdict)     seed_turn s-turn;     printf '%s' '{"session_id":"s-turn","hook_event_name":"Stop"}' ;;
-    turn_verdict_sub) seed_turn s-turn-sub; printf '%s' '{"session_id":"s-turn-sub","hook_event_name":"SubagentStop"}' ;;
+    # The subagent's own calls and its own id: a turn marker is per agent, and a
+    # SubagentStop with no agent_id judges nothing.
+    turn_verdict_sub) seed_turn s-turn-sub sub-1
+      printf '%s' '{"session_id":"s-turn-sub","hook_event_name":"SubagentStop","agent_id":"sub-1","agent_type":"Explore"}' ;;
     *) return 1 ;;
   esac
 }
@@ -314,10 +343,11 @@ gate_payload(){ # <event> <tool_use_id>
     '{session_id:"s-gate", hook_event_name:$e, tool_name:"Bash", tool_input:{command:"bash scripts/test-thing.sh"},
       tool_use_id:$u, cwd:$d}'
 }
-ledger_payload(){ # <session> <tool> <command> <event> <tool_use_id>
-  jq -nc --arg s "$1" --arg t "$2" --arg c "$3" --arg e "$4" --arg u "$5" \
+ledger_payload(){ # <session> <tool> <command> <event> <tool_use_id> [agent_id]
+  jq -nc --arg s "$1" --arg t "$2" --arg c "$3" --arg e "$4" --arg u "$5" --arg a "${6:-}" \
     '{session_id:$s, hook_event_name:$e, tool_name:$t, tool_input:{command:$c},
-      tool_use_id:$u, transcript_path:"/tmp/transcript.jsonl"}'
+      tool_use_id:$u, transcript_path:"/tmp/transcript.jsonl"}
+     + (if $a == "" then {} else {agent_id:$a} end)'
 }
 feed_pretool(){ # <payload>
   c=$(cmd_of PreToolUse '*' 0)
@@ -334,10 +364,10 @@ seed_repeat(){
   feed_pretool "$(ledger_payload "$1" Bash "echo hi" PreToolUse tu-2)"
 }
 # The coarse gate needs 8 repeats of one bin inside the turn; 9 clears it.
-seed_turn(){
+seed_turn(){ # <session> [agent_id]
   i=1
   while [ "$i" -le 9 ]; do
-    feed_pretool "$(ledger_payload "$1" Bash "ls dir${i}" PreToolUse "tv-${i}")"
+    feed_pretool "$(ledger_payload "$1" Bash "ls dir${i}" PreToolUse "tv-${i}" "${2:-}")"
     i=$((i+1))
   done
 }
@@ -376,7 +406,34 @@ while IFS= read -r row; do
   case "$stream" in
     err) anchored "${key}: emits its own marker on stderr" "$ERR" "$marker" ;;
     out) anchored "${key}: emits its own marker on stdout" "$OUT" "$marker" ;;
+    ctx)
+      if one_object "${key}"; then
+        check "${key}: the object names its own event" \
+          "$(jq -r '.hookSpecificOutput.hookEventName // empty' "$OUT")" "$ev"
+        prefixed "${key}: additionalContext carries its marker" \
+          "$(jq -r '.hookSpecificOutput.additionalContext // empty' "$OUT")" "$marker"
+      fi
+      check "${key}: and nothing on stderr, which Claude Code discards at exit 0" "$(wc -c < "$ERR" | tr -d ' ')" "0" ;;
+    sys)
+      if one_object "${key}"; then
+        prefixed "${key}: systemMessage carries its marker" "$(jq -r '.systemMessage // empty' "$OUT")" "$marker"
+        # additionalContext at Stop CONTINUES the turn, and so does a decision: a
+        # loop detector that kept the agent working would be the loop it reports.
+        check "${key}: and carries nothing that continues the turn" \
+          "$(jq -c '[has("hookSpecificOutput"), has("decision"), has("continue")]' "$OUT")" "[false,false,false]"
+      fi
+      check "${key}: and nothing on stderr, which Claude Code discards at exit 0" "$(wc -c < "$ERR" | tr -d ' ')" "0" ;;
+    ask)
+      if one_object "${key}"; then
+        check "${key}: the decision is ask" "$(jq -r '.hookSpecificOutput.permissionDecision // empty' "$OUT")" "ask"
+        prefixed "${key}: the ask reason carries its marker" \
+          "$(jq -r '.hookSpecificOutput.permissionDecisionReason // empty' "$OUT")" "$marker"
+        prefixed "${key}: and the same object's additionalContext carries the sentence for the agent" \
+          "$(jq -r '.hookSpecificOutput.additionalContext // empty' "$OUT")" "$ASK_CONTEXT"
+      fi
+      check "${key}: and nothing on stderr, which Claude Code discards at exit 0" "$(wc -c < "$ERR" | tr -d ' ')" "0" ;;
     jq)
+      one_object "${key}"
       ctx=$(jq -r '.hookSpecificOutput.additionalContext // .hookSpecificOutput.permissionDecisionReason // .reason // empty' "$OUT" 2>/dev/null)
       if [ -z "$ctx" ]; then bad "${key}: no jq-readable field on stdout alone"
       else case "$ctx" in "$marker"*) ok "${key}: the jq field carries its marker" ;;
@@ -415,11 +472,11 @@ check "the trigger table covers every command" "$covered" "$TOTAL"
 printf '\n== AC15a: the markers are pairwise disjoint over the distinguishable commands ==\n'
 # The two byte-identical pairs are excluded from the pair requirement and
 # separated by their selection key instead; loop-index.sh contributes both of
-# its emissions.
+# its texts.
 MARKERS=$(printf '%s\n' "$TABLE" | awk -F'|' '{print $NF}' | grep -v '^$')
-MARKERS=$(printf '%s\n%s\n%s' "$MARKERS" "$EXTRA_MARKER" "$BP_NOTICE" | sort -u)
+MARKERS=$(printf '%s\n%s\n%s' "$MARKERS" "$ASK_CONTEXT" "$BP_NOTICE" | sort -u)
 MCOUNT=$(printf '%s\n' "$MARKERS" | wc -l | tr -d ' ')
-check "distinct marker strings in the table" "$MCOUNT" "30"
+check "distinct marker strings in the table" "$MCOUNT" "31"
 clash=0
 while IFS= read -r a; do
   while IFS= read -r b; do
@@ -622,7 +679,8 @@ fire_prop(){ # <command> <anchor> <file_path> <cwd>
   printf '%s' "$(jq -nc --arg p "$3" '{tool_input:{file_path:$p}}')" \
     | ( cd "$4" && CLAUDE_PLUGIN_ROOT="$ROOT" CLAUDE_PROJECT_DIR="$2" bash -c "$1" ) > "$OUT" 2> "$ERR"
 }
-fired(){ grep -qF '[propagation-rule-reminder] You are editing' "$ERR"; }
+ctx_of_out(){ jq -r '.hookSpecificOutput.additionalContext // empty' "$OUT" 2>/dev/null; }
+fired(){ case "$(ctx_of_out)" in '[propagation-rule-reminder] You are editing'*) return 0 ;; esac; return 1; }
 
 fire_prop "$PROP" "${PROJ_PHYS}/" "${PROJ_PHYS}/AGENTS.md" "$PROJ_PHYS"
 fired && ok "(a) trailing-slash anchor FIRES after normalisation" || bad "(a) trailing-slash anchor is silent"
@@ -664,10 +722,11 @@ else
   ok "guard-prefix strip applied, so part 1 tests the post-guard fragment"
   DIAG='[propagation-rule-reminder] anchor unusable: '
   fire_prop "$POSTGUARD" "${PROJ_PHYS}/no-such-anchor" "${PROJ_PHYS}/AGENTS.md" "$PROJ_PHYS"
-  anchored "part 1: the post-guard fragment emits the diagnostic on an unusable anchor" "$ERR" "$DIAG"
+  one_object "part 1: the diagnostic" \
+    && prefixed "part 1: the post-guard fragment delivers the diagnostic on an unusable anchor" "$(ctx_of_out)" "$DIAG"
   fire_prop "$POSTGUARD" "$PROJ_PHYS" "${PROJ_PHYS}/AGENTS.md" "$PROJ_PHYS"
-  grep -qF "$DIAG" "$ERR" && bad "part 1: the diagnostic also fires on a USABLE anchor" \
-                          || ok "part 1: and stays silent on a usable anchor"
+  grep -qF "$DIAG" "$OUT" "$ERR" && bad "part 1: the diagnostic also fires on a USABLE anchor" \
+                                 || ok "part 1: and stays silent on a usable anchor"
 fi
 fire_prop "$PROP" "${PROJ_PHYS}/no-such-anchor" "${PROJ_PHYS}/AGENTS.md" "$PROJ_PHYS"
 TOTAL_BYTES=$(( $(wc -c < "$OUT") + $(wc -c < "$ERR") ))
