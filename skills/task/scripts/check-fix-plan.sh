@@ -135,10 +135,9 @@ VERDICT_FILE="${VERDICT_DIR}/verdicts.jsonl"
 # repository is a hook payload, and nothing exports one, so a script the
 # orchestrator invokes has no id to key a filename with. Each row carries the
 # branch and the round_base instead, so it is attributable without the filename.
-# The appender's session_id argument keys only its once-per-session warning
-# marker and is sanitised there, so a stable literal satisfies its contract --
-# and keeps this writer's marker from colliding with the hooks' session-keyed
-# ones, which would suppress a loop-detection warning that matters.
+# The appender's session_id argument keys only its failure report, and this
+# script replaces that report below, so a stable literal satisfies its contract
+# -- and can never collide with the hooks' session-keyed ones.
 VERDICT_MARKER_KEY='check-fix-plan'
 
 # THE `else` BRANCH IS LOAD-BEARING, and it is the half most likely to be
@@ -157,6 +156,22 @@ else
   harness_ledger_append() { { printf '%s\n' "$3" >> "$2"; } 2>/dev/null; }
   harness_ledger_report_once() { :; }
 fi
+
+# NOT THE HOOKS' REPORT (GH-197). The shared appender QUEUES its alarm for a
+# hook session's next tool call, because a hook's stderr at exit 0 reaches
+# nobody -- but this script is no hook. The agent runs it through Bash, so its
+# stderr IS the agent's tool output, and no hook session ever takes a notice
+# keyed VERDICT_MARKER_KEY: queued, the report would be lost. The appender's
+# loop-ledger sentence would be false for this file as well. So the report is
+# replaced after sourcing: one sentence on stderr, once per run, true of the
+# verdict file. The appender calls the report by name at failure time, so this
+# definition is the one that runs.
+VERDICT_REPORTED=0
+harness_ledger_report_once() {
+  [ "$VERDICT_REPORTED" = 0 ] || return 0
+  VERDICT_REPORTED=1
+  printf 'check-fix-plan: the verdict file %s could not be written, so this run left no row in the record of fix-plan verdicts. The verdict this run reports stands. Fix the permissions on that directory, or point HARNESS_VERDICT_DIR at a writable one.\n' "$2" >&2
+}
 
 # One writer of this row's format, because a second copy of a format is a second
 # thing to drift. The shape is adopted from hooks/lib/loop-verdict.sh:124 and
