@@ -13,7 +13,7 @@
 #   L2  markdown #anchor -- a heading in the target slugifies to it
 #   L3  ${CLAUDE_PLUGIN_ROOT}/<path> -- the file exists in this repo
 #   L4  bare `ai-docs/<path>` in a METHOD file -- names a documented project-data
-#       root, not an invented one
+#       root, not an invented one, and not a file only the plugin carries
 #   L5  `AGENTS.md § <Section>` in a METHOD file -- names a section a consuming
 #       project's AGENTS.md actually has, not one that exists only in the method file
 #   L6  the scaffolded copy of the learning-log contract is byte-identical to the
@@ -31,6 +31,14 @@
 # The question L4 asks instead is whether the path matches a root that section
 # Agent Docs documents as project data. --audit-roots checks that hardcoded list
 # against that table, so the two cannot drift apart silently.
+#
+# A documented root is not enough on its own. ai-docs/fixtures/ holds this
+# repo's own corpora beside a planted plan the contradiction reader read as
+# `ai-docs/fixtures/plan-convergence-planted.md` -- present here, absent in every
+# consuming project, so the reader ended cannot-run everywhere else (GH-198). A
+# file this repo carries, git does not ignore, templates/project/ does not create
+# and PROJECT_WRITTEN does not list is the plugin's, and a method file names it
+# through ${CLAUDE_PLUGIN_ROOT}.
 #
 # WHY L5 EXISTS. Before the profile/method split there was one AGENTS.md. After
 # it, § Tooling, § Learning Log, § Test Conventions, § Workflow, § Propagation
@@ -83,6 +91,14 @@ DOC_ROOTS='ai-docs/context.md ai-docs/plans ai-docs/bugfix ai-docs/learnings.md 
 #                         skills/ai-audit/reference.md independently mandates.
 #                         Neither is scaffolded. Decision pending; not silenced.
 ALLOW='ai-docs/templates'
+
+# Files every project writes for itself, which this repo carries as its own
+# project data. Not scaffolded, yet not the plugin's: L4 reads each through the
+# project. Every entry needs a reason, as ALLOW's do.
+#   ai-docs/fixtures/positional-references.baseline -- the project's record of
+#       accounted positions; scripts/check-plan-convergence-reporting.py reads it
+#       from the project root.
+PROJECT_WRITTEN='ai-docs/fixtures/positional-references.baseline'
 
 findings=0
 finding() { printf '%s|%s|%s\n' "$1" "$2" "$3"; findings=$((findings+1)); }
@@ -186,16 +202,25 @@ for dir in docs skills agents rules hooks; do
     while IFS= read -r m; do
       [ -n "$m" ] || continue
       ln=${m%%:*}; p=${m#*:}; p=${p%/}
+      case "$p" in '${CLAUDE_PLUGIN_ROOT}/'*) continue ;; esac   # the plugin's copy: L3's business
       is_templated "$p" && continue
       [ "$p" = "ai-docs" ] && continue
       skip=0
       for a in $ALLOW; do case "$p" in "$a"|"$a"/*) skip=1 ;; esac; done
       [ "$skip" = "1" ] && continue
       for r in $DOC_ROOTS; do case "$p" in "$r"|"$r"/*) skip=1 ;; esac; done
-      [ "$skip" = "1" ] && continue
+      if [ "$skip" = "1" ]; then
+        for w in $PROJECT_WRITTEN; do [ "$p" = "$w" ] && skip=2; done
+        if [ "$skip" = "1" ] && [ -f "${ROOT}/${p}" ] && [ ! -e "${ROOT}/templates/project/${p}" ] \
+           && ! git -C "$ROOT" check-ignore -q -- "$p" 2>/dev/null; then
+          msg="${rel}:${ln}: '${p}' is carried here, not scaffolded and written by no project"
+          finding major L4 "${msg} -- spell the plugin's copy \${CLAUDE_PLUGIN_ROOT}/${p}"
+        fi
+        continue
+      fi
       finding major L4 "${rel}:${ln}: '${p}' is not a documented project-data path -- did you mean \${CLAUDE_PLUGIN_ROOT}/...?"
     done <<EOF
-$(grep -noE 'ai-docs/[A-Za-z0-9._/*<>-]+' "$f" | sed 's/[.,;:)]*$//' || true)
+$(grep -noE '(\$\{CLAUDE_PLUGIN_ROOT\}/)?ai-docs/[A-Za-z0-9._/*<>-]+' "$f" | sed 's/[.,;:)]*$//' || true)
 EOF
   done <<EOF
 $(find "${ROOT}/${dir}" -name '*.md' -o -name '*.json' | sort)
