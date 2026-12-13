@@ -23,6 +23,7 @@ bad() { FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$1"; }
 cannot() { CANNOT=$((CANNOT+1)); printf '  COULD NOT RUN %s\n' "$1"; }
 check(){ if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (want [$3], got [$2])"; fi; }
 has()  { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1 (missing [$3] in [$2])" ;; esac; }
+hasnt(){ case "$2" in *"$3"*) bad "$1 (unexpected [$3])" ;; *) ok "$1" ;; esac; }
 
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 export HARNESS_LOOP_DIR="${WORK}/loops"
@@ -62,6 +63,20 @@ mkdir -p "$WORK/bin"
 SID="sess-t2"
 LED="${HARNESS_LOOP_DIR}/${SID}.jsonl"
 TP="${WORK}/${SID}.jsonl"
+# A Stop hook cannot reach the agent without continuing the turn, so its finding
+# is shown to the person and QUEUED for the agent's next call (GH-197). The
+# queue's reader is sourced here to look into it; the cases that matter go
+# through loop-index.sh, the real deliverer, instead.
+NQ="${HERE}/notice-queue.sh"
+# shellcheck source=/dev/null
+[ -r "$NQ" ] && . "$NQ"
+taken() { # <sid> [agent key] -> TAKEN_AGENT, TAKEN_PERSON. Called bare: two globals.
+  TAKEN_AGENT=""; TAKEN_PERSON=""
+  if command -v harness_notice_take >/dev/null 2>&1; then
+    harness_notice_take "$1" "${2:-main}"
+    TAKEN_AGENT="$HARNESS_NOTICE_AGENT"; TAKEN_PERSON="$HARNESS_NOTICE_PERSON"
+  fi
+}
 
 cat > "$WORK/bin/claude" <<'STUB'
 #!/usr/bin/env bash
@@ -98,12 +113,21 @@ call() { # $1 command, $2 agent_id (empty = main agent), $3 "noline" = write no 
      '{session_id:$s, transcript_path:$tp, hook_event_name:"PreToolUse",
        tool_name:"Bash", tool_input:{command:$c}, tool_use_id:$id, cwd:"/p"}
       + (if $aid == "" then {} else {agent_id:$aid} end)' \
-  | bash "$IDX" >/dev/null 2>&1
+  | bash "$IDX" > "${WORK}/idx-out" 2>/dev/null
   [ "${3:-}" = noline ] || jq -nc --arg a "$1" --arg id "$id" \
      '{message:{content:[{type:"tool_use", id:$id, input:{command:$a}}]}}' >> "$TP"
 }
 stop()     { jq -nc --arg s "$SID" '{session_id:$s,hook_event_name:"Stop"}' | bash "$HOOK" 2>/dev/null; }
 stop_err() { jq -nc --arg s "$SID" '{session_id:$s,hook_event_name:"Stop"}' | bash "$HOOK" 2>&1 >/dev/null; }
+# A subagent's stop. $1 agent_id, $2 agent_type -- empty means absent, as the
+# client would send it; stop_sub_noid is the shape whose owner cannot be known.
+stop_sub() {
+  jq -nc --arg s "$SID" --arg a "$1" --arg t "${2:-}" \
+    '{session_id:$s, hook_event_name:"SubagentStop", agent_id:$a}
+     + (if $t == "" then {} else {agent_type:$t} end)' | bash "$HOOK" 2>/dev/null
+}
+stop_sub_noid() { jq -nc --arg s "$SID" '{session_id:$s,hook_event_name:"SubagentStop"}' | bash "$HOOK" 2>/dev/null; }
+last_turn_agent() { jq -rs '[.[]|select(.kind=="turn")][-1].agent_id // "none"' < "$LED"; }
 v2()   { jq -rs '[.[]|select(.kind=="verdict" and .tier==2)]|length' < "$LED"; }
 v3()   { jq -rs '[.[]|select(.kind=="verdict" and .tier==3)]|length' < "$LED"; }
 turns(){ jq -rs '[.[]|select(.kind=="turn")]|length' < "$LED"; }
@@ -158,8 +182,8 @@ check "  but both turns are marked"             "$(turns)" "2"
 
 printf '\n== POSITIVE CONTROL: drop the turn reset, the frames merge ==\n'
 MUT="${WORK}/mut-turn.sh"
-perl -0pe 's/if \(k == "turn"\) \{ delete c; n = 0; next \}/if (k == "turn") { next }/' "$HOOK" > "$MUT"
-check "the mutation applied" "$(grep -c 'delete c; n = 0' "$MUT")" "0"
+perl -0pe 's/if \(k == "turn"\) \{ if \(a == "" \|\| a == me\) \{ delete keep; m = 0 \}; next \}/if (k == "turn") { next }/' "$HOOK" > "$MUT"
+check "the mutation applied" "$(grep -c 'delete keep; m = 0' "$MUT")" "0"
 reset; n_of 5 "grep -rn"
 jq -nc --arg s "$SID" '{session_id:$s}' | bash "$MUT" >/dev/null 2>&1
 n_of 5 "grep -rn"
@@ -168,8 +192,8 @@ check "without it, 5 + 5 becomes 10 and fires" "$(v2)" "1"
 
 printf '\n== POSITIVE CONTROL: drop the kind filter, verdicts inflate the gate ==\n'
 MUT2="${WORK}/mut-kind.sh"
-perl -0pe 's/    if \(k != "call"\) next\n    b = ""/    b = ""/' "$HOOK" > "$MUT2"
-check "the mutation applied" "$(grep -c 'if (k != "call") next' "$MUT2")" "1"
+perl -0pe 's/    if \(k != "call"\) next\n//' "$HOOK" > "$MUT2"
+check "the mutation applied" "$(grep -c 'if (k != "call") next' "$MUT2")" "0"
 # 7 calls -- under the threshold -- plus verdict rows carrying the same bin. EACH
 # run gets its own ledger: a Stop writes a turn marker, which resets the count,
 # so running the real hook first would leave the mutated copy nothing to count and
@@ -251,14 +275,25 @@ check "the pointer's file is on disk"       "$( [ -f "$TP" ] && echo yes || echo
 check "  yet that call counts as unresolved" "$(t3_of unresolved_calls)" "1"
 
 printf '\n== a derived pointer that names nothing is unresolved too ==\n'
+# A turn is ONE agent's since GH-197, so every call in it carries the same
+# stored pointer -- for a subagent, the one derived from the parent path and its
+# agent_id. A subagent call can no longer share a turn with main-agent calls,
+# which is what this case used to mix; it now judges the subagent at its own
+# stop, once with that file absent and once with it present.
 reset
-for i in 1 2 3 4 5 6 7; do call "grep -rn arg$i"; done
-call "grep -rn arg8" "sub9"
+for i in 1 2 3 4 5 6 7 8; do call "grep -rn arg$i" "sub9"; done
 sub_ptr=$(jq -rs '[.[]|select(.kind=="call")][-1].transcript' < "$LED")
-stop >/dev/null
+stop_sub sub9 >/dev/null
 check "the subagent's transcript is not there" \
       "$( [ ! -e "$sub_ptr" ] && echo absent || echo present )" "absent"
-check "  so its call resolved nothing"         "$(t3_of unresolved_calls)" "1"
+check "  so nothing resolved and no tier-3 verdict is written" "$(v3)" "0"
+check "  while the coarse verdict stands" "$(v2)" "1"
+reset
+for i in 1 2 3 4 5 6 7 8; do call "grep -rn arg$i" "sub9"; done
+mkdir -p "$(dirname "$sub_ptr")"; cp "$TP" "$sub_ptr"
+stop_sub sub9 >/dev/null
+check "with that file in place, the same calls are judged" "$(v3)" "1"
+check "  every one resolved from the derived pointer" "$(t3_of unresolved_calls)" "0"
 
 printf '\n== the counter records; it decides nothing ==\n'
 reset; n_of 8 "grep -rn"
@@ -302,12 +337,89 @@ check "model on but claude absent -> 0" \
 check "  the coarse verdict is still recorded" "$(v2)" "1"
 check "  and no tier-3 verdict is invented"    "$(v3)" "0"
 
-printf '\n== the report reaches the agent ==\n'
+printf '\n== the report reaches the person at Stop, and the agent on its next call ==\n'
+# GH-197. stderr at exit 0 is discarded, so the line this used to print reached
+# nobody. At Stop the only field that does not continue the turn is
+# systemMessage, which the person sees; the agent gets the same text as
+# additionalContext from loop-index.sh on its next call.
 reset; n_of 8 "grep -rn"
-e=$(stop_err)
-has "stderr names the bin"      "$e" "grep"
-has "  and the repeat count"    "$e" "8 times"
-has "  and says the arguments differed" "$e" "different arguments"
+jq -nc --arg s "$SID" '{session_id:$s,hook_event_name:"Stop"}' \
+  | bash "$HOOK" > "${WORK}/sout" 2> "${WORK}/serr"
+check "stdout is exactly one JSON object" "$(jq -s 'length' "${WORK}/sout" 2>/dev/null)" "1"
+m=$(jq -r '.systemMessage // empty' "${WORK}/sout" 2>/dev/null)
+has "the person's message names the bin"  "$m" "grep"
+has "  and the repeat count"              "$m" "8 times"
+has "  and says the arguments differed"   "$m" "different arguments"
+has "  and which turn it is about"        "$m" "in the turn that just ended"
+check "  carrying nothing that would continue the turn" \
+      "$(jq -c '[has("hookSpecificOutput"), has("decision"), has("continue")]' "${WORK}/sout" 2>/dev/null)" \
+      "[false,false,false]"
+check "nothing on stderr" "$(wc -c < "${WORK}/serr" | tr -d ' ')" "0"
+call "ls next"
+check "the main agent's next call prints one object" "$(jq -s 'length' "${WORK}/idx-out" 2>/dev/null)" "1"
+check "  whose additionalContext is the same text" \
+      "$(jq -r '.hookSpecificOutput.additionalContext // empty' "${WORK}/idx-out" 2>/dev/null)" "$m"
+check "  and is not shown to the person again -- they saw it at Stop" \
+      "$(jq -r 'has("systemMessage")' "${WORK}/idx-out" 2>/dev/null)" "false"
+call "ls after"
+check "the call after that is silent -- delivered once" "$(wc -c < "${WORK}/idx-out" | tr -d ' ')" "0"
+
+printf '\n== turn markers are per agent: a subagent never cuts the main turn ==\n'
+# GH-197, second defect. SubagentStop runs this hook too, and its agent-less
+# marker ended the MAIN agent's turn while the gate pooled every agent's calls.
+reset; n_of 5 "grep -rn"
+for i in 1 2 3 4 5; do call "grep -rn sub$i" sub-a; done
+out=$(stop)
+check "5 main + 5 subagent repeats are not 8 of the main agent's" "$out" ""
+check "  no verdict" "$(v2)" "0"
+check "  and the marker names the main agent" "$(last_turn_agent)" "main"
+
+reset; n_of 5 "grep -rn"
+for i in 1 2 3; do call "ls sub$i" sub-a; done
+stop_sub sub-a Explore >/dev/null
+check "a subagent's stop writes its own marker" "$(last_turn_agent)" "sub-a"
+for i in 6 7 8 9; do call "grep -rn arg$i"; done
+stop >/dev/null
+check "and leaves the main turn whole: 5 + 4 main repeats fire" "$(v2)" "1"
+check "  counting the main agent's 9 calls and no other" \
+      "$(jq -rs '[.[]|select(.tier==2)][0].turn_calls' < "$LED")" "9"
+
+reset
+for i in 1 2 3 4 5 6 7 8; do call "grep -rn s$i" sub-b; done
+n_of 3 "grep -rn"
+out=$(stop_sub sub-b Explore)
+check "a subagent's own 8 repeats fire at ITS stop" "$(v2)" "1"
+check "  counting its calls only" "$(jq -rs '[.[]|select(.tier==2)][0].turn_calls' < "$LED")" "8"
+m=$(printf '%s' "$out" | jq -r '.systemMessage // empty' 2>/dev/null)
+has "  the person is told it was a subagent, and of which type" "$m" "in a subagent (Explore)"
+call "ls next" sub-b
+check "  the finished subagent's key takes nothing" "$(wc -c < "${WORK}/idx-out" | tr -d ' ')" "0"
+call "ls main-next"
+check "  the main agent's next call receives it" \
+      "$(jq -r '.hookSpecificOutput.additionalContext // empty' "${WORK}/idx-out" 2>/dev/null)" "$m"
+
+reset; for i in 1 2 3 4 5 6 7 8; do call "grep -rn s$i" sub-c; done
+out=$(stop_sub sub-c)
+m=$(printf '%s' "$out" | jq -r '.systemMessage // empty' 2>/dev/null)
+has "an unknown agent type still says it was a subagent" "$m" "in a subagent whose turn just ended"
+
+reset; for i in 1 2 3 4 5 6 7 8; do call "grep -rn s$i" sub-c; done
+out=$(stop_sub_noid)
+check "a SubagentStop with no agent_id says nothing" "$out" ""
+check "  writes no marker -- one would cut a turn it cannot name" "$(turns)" "0"
+check "  and judges nothing" "$(v2)" "0"
+
+reset
+for i in 1 2 3 4 5; do call "grep -rn a$i" sub-d; done
+printf '%s\n' '{"ts":"2026-01-01T00:00:00Z","kind":"turn"}' >> "$LED"
+for i in 6 7 8 9 10; do call "grep -rn a$i" sub-d; done
+stop_sub sub-d >/dev/null
+check "a legacy marker with no agent ends every agent's turn: 5 + 5 stays under" "$(v2)" "0"
+reset
+for i in 1 2 3 4 5; do call "grep -rn a$i" sub-d; done
+for i in 6 7 8 9 10; do call "grep -rn a$i" sub-d; done
+stop_sub sub-d >/dev/null
+check "  control: without it the same 10 fire" "$(v2)" "1"
 
 printf '\n== INTEGRATION: the reader parses what this actually writes ==\n'
 # The guard against the drift that let the old suite pass: a hand-written fixture
@@ -370,20 +482,27 @@ else
   check "the hook still exits 0 -- a Stop hook returning non-zero forces the turn to continue" \
         "$VRC" "0"
   verr=$(cat "${WORK}/verr")
-  has "it names the consequence" "$verr" "LOOP DETECTION IS DISABLED"
+  check "nothing on stderr, which the host discards at exit 0" "$verr" ""
   case "$verr" in
     *"ermission denied"*) bad "the raw shell error still leaks beside the sentence" ;;
     *)                    ok "no raw shell error leaks beside it" ;;
   esac
+  # The finding itself still reaches the human. Losing the ability to RECORD a
+  # verdict must not lose the advisory that the verdict was reached.
+  check "stdout is exactly one JSON object" "$(jq -s 'length' "${WORK}/vout" 2>/dev/null)" "1"
+  has "the coarse-repeat finding still reaches the person" \
+      "$(jq -r '.systemMessage // empty' "${WORK}/vout" 2>/dev/null)" "[loop-index] coarse repeat in the turn that just ended:"
+  hasnt "  and the alarm is NOT in this object -- loop-index.sh delivers it" \
+      "$(cat "${WORK}/vout")" "LOOP DETECTION IS DISABLED"
   # THREE writes failed in this one run -- the turn marker, the tier-2 verdict
   # and the tier-3 verdict -- and the report is a property of the SESSION, not
   # of the write. One sentence, or the "once" is not implemented.
-  n=$(grep -c 'LOOP DETECTION IS DISABLED' "${WORK}/verr" || true)
-  check "exactly ONE sentence although three separate writes failed" "$n" "1"
-  # The finding itself still reaches the human. Losing the ability to RECORD a
-  # verdict must not lose the advisory that the verdict was reached.
-  has "the coarse-repeat advisory is still printed" "$verr" "[loop-index] coarse repeat:"
-  check "and nothing went to stdout" "$(wc -c < "${WORK}/vout" | tr -d ' ')" "0"
+  taken "$SID"
+  n=$(printf '%s\n' "$TAKEN_AGENT" | grep -c 'LOOP DETECTION IS DISABLED')
+  check "exactly ONE alarm queued although three separate writes failed" "$n" "1"
+  has "  marked for the person as well" "$TAKEN_PERSON" "LOOP DETECTION IS DISABLED"
+  has "  beside the finding, queued for the agent" "$TAKEN_AGENT" "[loop-index] coarse repeat in the turn that just ended:"
+  hasnt "  which is not shown to the person twice" "$TAKEN_PERSON" "coarse repeat"
   # The converse: every one of those writes really did fail, so the three sites
   # are all exercised rather than one of them standing in for the others.
   check "the ledger grew by nothing at all" "$(wc -l < "$LED" | tr -d ' ')" "$before"
@@ -394,11 +513,11 @@ else
   jq -nc --arg s "$SID" '{session_id:$s,hook_event_name:"Stop"}' \
     | HARNESS_T3_MODEL=haiku bash "$HOOK" > "${WORK}/vout" 2> "${WORK}/verr2" || VRC=$?
   check "the SECOND turn -- a separate process -- exits 0 too" "$VRC" "0"
-  case "$(cat "${WORK}/verr2")" in
-    *"LOOP DETECTION IS DISABLED"*) bad "the second turn repeated the warning" ;;
-    *)                              ok "and does not repeat the warning" ;;
-  esac
-  has "  while still printing the finding itself" "$(cat "${WORK}/verr2")" "[loop-index] coarse repeat:"
+  taken "$SID"
+  hasnt "and does not queue the warning again" "$TAKEN_AGENT" "LOOP DETECTION IS DISABLED"
+  has "  while still showing the finding itself" \
+      "$(jq -r '.systemMessage // empty' "${WORK}/vout" 2>/dev/null)" "[loop-index] coarse repeat in the turn that just ended:"
+  check "  and printing nothing on stderr" "$(wc -c < "${WORK}/verr2" | tr -d ' ')" "0"
 fi
 chmod 644 "$LED"
 
@@ -414,8 +533,9 @@ reset; n_of 8 "grep -rn"
 rm -rf "$TMPDIR"/harness-ledger-warned-* 2>/dev/null
 check "precondition: the report slot is free, so a spurious report would be visible" \
       "$(find "$TMPDIR" -maxdepth 1 -name 'harness-ledger-warned-*' | wc -l | tr -d ' ')" "0"
-out=$(stop_err)
-case "$out" in
+out=$(stop)
+taken "$SID"
+case "$out$TAKEN_AGENT" in
   *"LOOP DETECTION IS DISABLED"*) bad "the report fired on a perfectly writable ledger" ;;
   *)                              ok "nothing is reported when the ledger is writable" ;;
 esac

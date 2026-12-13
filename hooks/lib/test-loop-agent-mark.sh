@@ -45,6 +45,17 @@ export HARNESS_LOOP_DIR="${WORK}/loops"
 # task is about.
 export TMPDIR="${WORK}/tmp"
 mkdir -p "$TMPDIR"
+# The report is QUEUED for the main agent's next tool call rather than printed
+# (GH-197): this hook's stderr at exit 0 reaches nobody. The queue's reader is
+# sourced to look into it.
+NQ="${HERE}/notice-queue.sh"
+# shellcheck source=/dev/null
+[ -r "$NQ" ] && . "$NQ"
+queued() { # <sid> -> prints what is queued for its main agent, taking it
+  command -v harness_notice_take >/dev/null 2>&1 || return 0
+  harness_notice_take "$1" main
+  printf '%s' "$HARNESS_NOTICE_AGENT"
+}
 
 SID="022331b5-7823-4737-82ae-4ea1c8309293"
 AID="a17de311aa309cb52"
@@ -207,15 +218,17 @@ else
   check "unwritable dir: nothing on stdout" "$(wc -c < "$OUT" | tr -d ' ')" "0"
   # NOT silent, and deliberately so. An unwritable ledger disables the detector
   # for the session; every OTHER failure path here costs one row and is
-  # swallowed, but this one is reported once on stderr. See ledger-write.sh.
-  has "unwritable dir: it SAYS the detector is disabled" "$(cat "$ERR")" "LOOP DETECTION IS DISABLED"
+  # swallowed, but this one is reported once -- queued for the main agent and
+  # the person, since stderr at exit 0 reaches nobody. See ledger-write.sh.
+  check "unwritable dir: nothing on stderr" "$(wc -c < "$ERR" | tr -d ' ')" "0"
+  has "unwritable dir: it SAYS the detector is disabled" "$(queued "$NEW")" "LOOP DETECTION IS DISABLED"
   case "$(cat "$ERR")" in
     *"ermission denied"*) bad "unwritable dir: a raw shell error leaked beside the sentence" ;;
     *)                    ok "unwritable dir: no raw shell error beside it" ;;
   esac
   run_mark "$(payload session_id "\"${NEW}\"")"
   check "unwritable dir: the second spawn is silent -- once per session, across processes" \
-        "$(wc -c < "$ERR" | tr -d ' ')" "0"
+        "$(wc -c < "$ERR" | tr -d ' ')$(queued "$NEW")" "0"
   check "unwritable dir: the ledger was not created" "$(rows "$NEW")" "0"
   check "  and no ledger file appeared under any other name either" "$(ledger_files)" "1"
   check "  and the pre-existing ledger is untouched" "$(rows "$SID")" "1"

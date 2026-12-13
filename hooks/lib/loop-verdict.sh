@@ -29,6 +29,25 @@
 # the calls after the previous one. That also makes re-judging impossible by
 # construction: a turn is judged once because the marker moves past it.
 #
+# A TURN BELONGS TO ONE AGENT (GH-197). SubagentStop runs this too, into the
+# PARENT session's ledger, and an agent-less marker there ended the main
+# agent's turn at every subagent stop while the gate pooled every agent's
+# calls. So the marker carries the stopping agent's key -- "main" at Stop, the
+# payload's agent_id at SubagentStop -- and the gate counts only that agent's
+# call rows since that agent's previous marker. A legacy marker with no agent
+# ends every agent's turn, which is what it meant when it was written. A
+# SubagentStop with no agent_id writes nothing and judges nothing: a marker
+# that cannot name its agent would cut a turn it does not own.
+#
+# WHAT IT SAYS GOES TO THE PERSON NOW AND TO THE AGENT ON ITS NEXT CALL. stderr
+# at exit 0 is discarded, so the line this used to print reached nobody. At a
+# stop, additionalContext and a decision both CONTINUE the turn -- a loop
+# detector that kept the agent working would be the loop it reports -- so the
+# finding is printed as systemMessage, which the person sees, and queued
+# (notice-queue.sh) for the MAIN agent, which receives it from loop-index.sh as
+# additionalContext on its next tool call. A subagent's finding goes to the main
+# agent too: the subagent has ended, and the text says it was one.
+#
 # THE MODEL IS OFF BY DEFAULT. Until the coarse gate has produced a distribution
 # worth judging, paying for a verdict per turn is the cost this cascade exists to
 # avoid. Set HARNESS_T3_MODEL to a model name to enable the judging stage.
@@ -67,6 +86,13 @@ else
   harness_ledger_append() { { printf '%s\n' "$3" >> "$2"; } 2>/dev/null; }
   harness_ledger_report_once() { :; }
 fi
+# The queue the finding waits in for the agent. Absent, the agent's copy is
+# lost and the person's is still printed.
+if [ -n "$HERE_LIB" ] && [ -r "${HERE_LIB}/notice-queue.sh" ]; then
+  . "${HERE_LIB}/notice-queue.sh"
+else
+  harness_notice_queue() { :; }
+fi
 MIN_BIN="${HARNESS_T2_MIN_BIN:-8}"        # repeats of one bin within the turn
 MODEL="${HARNESS_T3_MODEL:-off}"          # "off" disables the judging stage
 MAX_ARG="${HARNESS_T3_MAX_ARG:-300}"      # chars of each argument shown to it
@@ -75,32 +101,71 @@ in=$(cat 2>/dev/null) || exit 0
 [ -n "$in" ] || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 
-sid=$(printf '%s' "$in" | jq -r '.session_id // empty' 2>/dev/null) || exit 0
-[ -n "$sid" ] || exit 0
+# One read for all four fields, each defaulted to "-" so the tab-separated line
+# never holds an empty field -- `read` collapses adjacent tabs, which would
+# shift every later field one place left.
+meta=$(printf '%s' "$in" | jq -r '
+    def s: if type == "string" and . != "" then . else "-" end;
+    [(.session_id | s), (.hook_event_name | s), (.agent_id | s), (.agent_type | s)] | @tsv
+  ' 2>/dev/null) || exit 0
+IFS=$(printf '\t') read -r sid event aid atype <<<"$meta"
+[ -n "${sid:-}" ] && [ "$sid" != "-" ] || exit 0
+[ "${aid:-}" != "-" ] || aid=""
+[ "${atype:-}" != "-" ] || atype=""
+
+# Whose turn ended. An absent event name is read as Stop, the main agent's.
+if [ "${event:-}" = "SubagentStop" ]; then
+  [ -n "$aid" ] || exit 0
+  key="$aid"
+  who="in a subagent${atype:+ (${atype})} whose turn just ended"
+else
+  key="main"
+  who="in the turn that just ended"
+fi
+
 ledger="${LEDGER_DIR}/${sid}.jsonl"
 [ -s "$ledger" ] || exit 0
+
+# What this stop has to say, gathered so it leaves as ONE object.
+say=""
+note() { say="${say:+${say}
+
+}$1"; }
 
 mark_turn() {
   # Built first, appended second, so the write goes through the shared helper.
   # This is the site every turn reaches, firing or not, so it is the one that
   # decides whether an unwritable ledger is ever mentioned at all.
-  row=$(jq -nc '{ts: (now|todate), kind: "turn"}' 2>/dev/null) || row=""
+  row=$(jq -nc --arg a "$key" '{ts: (now|todate), kind: "turn", agent_id: $a}' 2>/dev/null) || row=""
   [ -z "$row" ] || harness_ledger_append "$sid" "$ledger" "$row" || true
+  if [ -n "$say" ]; then
+    harness_notice_queue "$sid" main agent "$say"
+    jq -nc --arg m "$say" '{systemMessage: $m}' 2>/dev/null
+  fi
   exit 0
 }
 
-# --- the coarse gate, scoped to this turn ----------------------------------
+# --- this agent's calls in this turn ---------------------------------------
 # The WHOLE ledger is read, not a tail: this runs once per turn, not per call,
 # and a tail deep enough for a long turn is a guess. One turn in the measured
 # session held 54 calls.
 #
 # Only kind:"call" lines count. A verdict carries tool and bin too, and counting
-# one would let each firing make the next more likely.
-gate=$(awk -v minbin="$MIN_BIN" '
+# one would let each firing make the next more likely. A call row with no
+# agent_id is the main agent's, as loop-index.sh records an absent one. Read
+# once and shared, so tier 3 judges exactly the calls the gate counted.
+turn_rows=$(awk -v me="$key" '
   { k = ""; if (match($0, /"kind":"[^"]*"/)) k = substr($0, RSTART + 8, RLENGTH - 9)
-    if (k == "turn") { delete c; n = 0; next }        # a new turn starts here
+    a = ""; if (match($0, /"agent_id":"[^"]*"/)) a = substr($0, RSTART + 12, RLENGTH - 13)
+    if (k == "turn") { if (a == "" || a == me) { delete keep; m = 0 }; next }  # this agent starts a turn
     if (k != "call") next
-    b = ""; if (match($0, /"bin":"[^"]*"/)) b = substr($0, RSTART + 7, RLENGTH - 8)
+    if (a == "") a = "main"
+    if (a == me) keep[++m] = $0 }
+  END { for (i = 1; i <= m; i++) print keep[i] }' "$ledger")
+
+# --- the coarse gate, scoped to this turn ----------------------------------
+gate=$(printf '%s\n' "$turn_rows" | awk -v minbin="$MIN_BIN" '
+  { b = ""; if (match($0, /"bin":"[^"]*"/)) b = substr($0, RSTART + 7, RLENGTH - 8)
     if (b == "") next
     c[b]++; n++ }
   END {
@@ -109,7 +174,7 @@ gate=$(awk -v minbin="$MIN_BIN" '
     for (b in c) if (c[b] > bestn) { bestn = c[b]; best = b }
     if (bestn < minbin) exit
     printf "%s\t%d\t%d\n", best, bestn, n
-  }' "$ledger")
+  }')
 [ -n "$gate" ] || mark_turn
 
 IFS=$(printf '\t') read -r bin repeats turn_calls <<<"$gate"
@@ -126,8 +191,10 @@ t2row=$(jq -nc --arg b "$bin" --argjson r "$repeats" --argjson n "$turn_calls" \
      min_bin_repeats: $mb, judged: ($m != "off")}' 2>/dev/null) || t2row=""
 [ -z "$t2row" ] || harness_ledger_append "$sid" "$ledger" "$t2row" || true
 
-printf '[loop-index] coarse repeat: %s ran %s times in this turn of %s calls, under different arguments each time. Same shape of command, no exact repeat -- which is what retrying one intent looks like. If that is what happened, say what the next attempt would do differently; if it was distinct work, the threshold is in the row this hook wrote to the loop ledger and is meant to be tuned.\n' \
-  "$bin" "$repeats" "$turn_calls" >&2
+# "the turn that just ended", not "this turn": the person reads it at the stop
+# and the agent at its next call, and both are after the turn it is about.
+note "$(printf '[loop-index] coarse repeat %s: %s ran %s times in that turn of %s calls, under different arguments each time. Same shape of command, no exact repeat -- which is what retrying one intent looks like. If that is what happened, say what the next attempt would do differently; if it was distinct work, the threshold is in the row this hook wrote to the loop ledger and is meant to be tuned.' \
+  "$who" "$bin" "$repeats" "$turn_calls")"
 
 [ "$MODEL" != "off" ] || mark_turn
 
@@ -140,12 +207,7 @@ printf '[loop-index] coarse repeat: %s ran %s times in this turn of %s calls, un
 WORK=$(mktemp -d) || mark_turn
 trap 'rm -rf "$WORK"' EXIT INT TERM
 
-awk '
-  { k = ""; if (match($0, /"kind":"[^"]*"/)) k = substr($0, RSTART + 8, RLENGTH - 9)
-    if (k == "turn") { delete keep; m = 0; next }
-    if (k != "call") next
-    keep[++m] = $0 }
-  END { for (i = 1; i <= m; i++) print keep[i] }' "$ledger" \
+printf '%s\n' "$turn_rows" \
   | jq -r --arg b "$bin" 'select(.bin == $b) | "\(.tool_use_id)\t\(.transcript)"' 2>/dev/null \
   > "$WORK/rows"
 
@@ -215,7 +277,7 @@ t3row=$(jq -nc --arg b "$bin" --arg v "$v" --arg m "$MODEL" --arg r "$line1" \
      flagged_calls: $fc, unresolved_calls: $uc}' 2>/dev/null) || t3row=""
 [ -z "$t3row" ] || harness_ledger_append "$sid" "$ledger" "$t3row" || true
 
-[ "$v" = circling ] && \
-  printf '[loop-index] tier 3: judged as one intent retried rather than distinct steps. %s\n' "$line1" >&2
+[ "$v" != circling ] || \
+  note "$(printf '[loop-index] tier 3, %s: judged as one intent retried rather than distinct steps. %s' "$who" "$line1")"
 
 mark_turn
