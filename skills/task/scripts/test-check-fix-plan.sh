@@ -1307,28 +1307,6 @@ F=$(mkfix); review "$F" "$ONE_OPEN"; B=$(baseline_of "$F")
 plan "$F" "$B" 'the suite' 12 "$ONE_FIX"
 OUT=$(HARNESS_VERDICT_DIR="${RO}/nope" "$GATE" record "$(prog "$F")" 1 4 MATCH 2>&1); RC=$?
 check "and leaves record's own outcome unchanged" "$RC" "0"
-
-# GH-197. The shared appender QUEUES its alarm for a hook session's next tool
-# call, because a hook's stderr at exit 0 reaches nobody -- and no hook session
-# ever takes a notice keyed `check-fix-plan`. This script is no hook: the agent
-# runs it through Bash, so its stderr IS the agent's tool output. The loss is
-# said there, about THIS file, once, and nothing is queued.
-if [ -w "$RO" ]; then
-  cannot "precondition: a chmod 500 directory is still writable here, so the stderr legs cannot run"
-else
-  TQ=$(mktemp -d)
-  F=$(mkfix); review "$F" "$ONE_OPEN"; B=$(baseline_of "$F")
-  plan "$F" "$B" 'the suite' 12 "$ONE_FIX"
-  HARNESS_VERDICT_DIR="${RO}/nope" TMPDIR="$TQ" "$GATE" record "$(prog "$F")" 1 4 MATCH \
-    > "${TQ}/out" 2> "${TQ}/err"; RC=$?
-  check "an unwritable verdict file still leaves record at 0" "$RC" "0"
-  has   "  and the agent is told on stderr, about the verdict file" "$(cat "${TQ}/err")" \
-        "the verdict file ${RO}/nope/verdicts.jsonl could not be written"
-  check "  once" "$(grep -c 'could not be written' "${TQ}/err")" "1"
-  check "  with nothing queued for a hook session that will never take it" \
-        "$(find "$TQ" -name 'harness-notices-*' | wc -l | tr -d ' ')" "0"
-  rm -rf "$TQ"
-fi
 chmod 700 "$RO"
 
 # THE ONLY LEG THAT SEPARATES AN `if`-ONLY COPY OF THE SOURCING GUARD FROM A

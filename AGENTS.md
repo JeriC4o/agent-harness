@@ -84,7 +84,7 @@ is the same commands.
    `skills/harness-init/scripts/test-scaffold.sh`,
    `skills/report-defect/scripts/test-file-report.sh`,
    `skills/pr-merged/scripts/test-cleanup-progress.sh`,
-   `skills/task/scripts/test-check-fix-plan.sh`,
+   `skills/task/scripts/test-check-fix-plan.sh`, `skills/task/scripts/test-check-fix-plan-report.sh`,
    `scripts/test-check-plan-invariants.sh`, `scripts/test-check-propagation-patterns.sh`,
    `scripts/test-check-spec-criteria.sh`, `scripts/test-check-release.sh`,
    `scripts/test-check-plan-convergence.sh`, `scripts/test-check-plan-links.sh`,
@@ -239,7 +239,8 @@ at that heading.
 | `docs/plan-invariants.md`, `ai-docs/plans/done/` | `scripts/test-plan-archive.sh` |
 | `hooks/lib/gate-pattern.sh` | `hooks/lib/test-gate-record.sh`, `scripts/test-hook-behaviour.sh`, `hooks/lib/test-harness-managed.sh` |
 | `hooks/lib/gate-record.sh` | `scripts/test-hook-behaviour.sh` |
-| `hooks/lib/notice-queue.sh` — the ledger writer queues into it and `loop-index.sh` delivers from it | `hooks/lib/test-ledger-write.sh`, `hooks/lib/test-loop-index.sh`, `hooks/lib/test-loop-verdict.sh`, `hooks/lib/test-loop-agent-mark.sh`, `hooks/lib/test-gate-record.sh`, `scripts/test-hook-behaviour.sh` |
+| `hooks/lib/notice-queue.sh` — the ledger writer queues into it and `loop-index.sh` delivers from it | `hooks/lib/test-ledger-write.sh`, `hooks/lib/test-loop-index.sh`, `hooks/lib/test-loop-verdict.sh`, `hooks/lib/test-loop-agent-mark.sh`, `hooks/lib/test-gate-record.sh`, `hooks/lib/test-plain-words.sh`, `scripts/test-hook-behaviour.sh`, `skills/task/scripts/test-check-fix-plan-report.sh` |
+| `skills/task/scripts/check-fix-plan.sh`, `hooks/lib/ledger-write.sh` — the gate replaces the appender's failure report | `skills/task/scripts/test-check-fix-plan-report.sh` |
 | any tracked text file — the foreign-identifier leg reads the whole tree | `method-purity` |
 | any file the vocabulary check reads — the glossary, every file under `docs/`, `skills/`, `agents/`, `rules/`, `hooks/`, `scripts/` or `templates/project/`, and `AGENTS.md`, `ai-docs/context.md`, `ai-docs/learnings/README.md`, `README.md`, `.claude-plugin/*.json` | `vocabulary` |
 | `hooks/lib/glossary-names.sh` | `scripts/test-check-vocabulary.sh` |

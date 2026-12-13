@@ -157,7 +157,7 @@ else
   harness_ledger_report_once() { :; }
 fi
 
-# NOT THE HOOKS' REPORT (GH-197). The shared appender QUEUES its alarm for a
+# NOT THE HOOKS' REPORT. The shared appender QUEUES its alarm for a
 # hook session's next tool call, because a hook's stderr at exit 0 reaches
 # nobody -- but this script is no hook. The agent runs it through Bash, so its
 # stderr IS the agent's tool output, and no hook session ever takes a notice
@@ -170,7 +170,10 @@ VERDICT_REPORTED=0
 harness_ledger_report_once() {
   [ "$VERDICT_REPORTED" = 0 ] || return 0
   VERDICT_REPORTED=1
-  printf 'check-fix-plan: the verdict file %s could not be written, so this run left no row in the record of fix-plan verdicts. The verdict this run reports stands. Fix the permissions on that directory, or point HARNESS_VERDICT_DIR at a writable one.\n' "$2" >&2
+  printf '%s %s %s\n' \
+    "check-fix-plan: the verdict file $2 could not be written, so this run left no row in the record of fix-plan verdicts." \
+    "The verdict this run reports stands." \
+    "Fix the permissions on that directory, or point HARNESS_VERDICT_DIR at a writable one." >&2
 }
 
 # One writer of this row's format, because a second copy of a format is a second

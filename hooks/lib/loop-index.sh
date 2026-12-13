@@ -157,9 +157,11 @@ if [ -z "${tool:-}" ] || [ "$tool" = "-" ]; then exit 0; fi
 # object this run would print anyway -- alone when nothing else fires, beside
 # the `ask` when it does.
 #
-# It drains AFTER the ledger writes, so an alarm one of them just queued is
-# delivered in this same call. The person sees a notice only when it was
-# queued for them too: the Stop findings were already shown at Stop.
+# It drains AFTER the ledger writes, so on the MAIN agent's call an alarm one
+# of them just queued is delivered in this same call. On a subagent's call it
+# is not: the alarm is queued for the main agent, and waits for its next call.
+# The person sees a notice only when it was queued for them too: the Stop
+# findings were already shown at Stop.
 #   finish [own additionalContext] [ask reason]
 finish() {
   local ctx="${1:-}"

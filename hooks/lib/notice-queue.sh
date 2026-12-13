@@ -30,10 +30,10 @@
 
 _HN_SEQ=0
 
-# Sets _HN_SESS and _HN_DIR for a session id and an agent key. Both arrive from
-# hook payloads, so neither is trusted to be a filename: anything outside the
-# safe set becomes `_`, and both parts carry a prefix, so `..` stays a name. Pure
-# parameter expansion, because the deliverer runs this before every tool call.
+# Both keys arrive from hook payloads, so neither is trusted to be a filename:
+# anything outside the safe set becomes `_`, and both parts carry a prefix, so
+# `..` stays a name. Pure parameter expansion, because the deliverer runs this
+# before every tool call.
 _harness_notice_path() { # <session_id> <agent_key>
   local s a
   s="${1//[^A-Za-z0-9._-]/_}"; [ -n "$s" ] || s=unknown
@@ -42,13 +42,11 @@ _harness_notice_path() { # <session_id> <agent_key>
   _HN_DIR="${_HN_SESS}/agent-${a}"
 }
 
-# True when both directories exist, are ours and are not symlinks.
 _harness_notice_owned() {
   [ -d "$_HN_DIR" ] && [ -O "$_HN_DIR" ] && [ ! -L "$_HN_DIR" ] \
     && [ -O "$_HN_SESS" ] && [ ! -L "$_HN_SESS" ]
 }
 
-# Queue one notice.
 #   harness_notice_queue <session_id> <agent_key> <person|agent> <text>
 # Always returns 0 and prints nothing: a failure costs the notice, never the
 # hook that sent it.

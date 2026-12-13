@@ -107,8 +107,9 @@ for r in 1 2 3 4; do
 done
 wait
 cat "${WORK}"/race.* | grep -E '^N[0-9]+$' | sort > "${WORK}/race.all"
-check "every notice was delivered" "$(wc -l < "${WORK}/race.all" | tr -d ' ')" "40"
-check "  and none twice" "$(sort -u "${WORK}/race.all" | wc -l | tr -d ' ')" "40"
+check "40 deliveries in all, so none was delivered twice" "$(wc -l < "${WORK}/race.all" | tr -d ' ')" "40"
+check "  40 distinct notices among them, so every one was delivered" \
+      "$(sort -u "${WORK}/race.all" | wc -l | tr -d ' ')" "40"
 take race main
 check "  leaving nothing behind" "$A" ""
 

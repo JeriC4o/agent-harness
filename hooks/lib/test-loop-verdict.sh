@@ -182,7 +182,8 @@ check "  but both turns are marked"             "$(turns)" "2"
 
 printf '\n== POSITIVE CONTROL: drop the turn reset, the frames merge ==\n'
 MUT="${WORK}/mut-turn.sh"
-perl -0pe 's/if \(k == "turn"\) \{ if \(a == "" \|\| a == me\) \{ delete keep; m = 0 \}; next \}/if (k == "turn") { next }/' "$HOOK" > "$MUT"
+TURN_RESET='if \(k == "turn"\) \{ if \(a == "" \|\| a == me\) \{ delete keep; m = 0 \}; next \}'
+perl -0pe "s/${TURN_RESET}/if (k == \"turn\") { next }/" "$HOOK" > "$MUT"
 check "the mutation applied" "$(grep -c 'delete keep; m = 0' "$MUT")" "0"
 reset; n_of 5 "grep -rn"
 jq -nc --arg s "$SID" '{session_id:$s}' | bash "$MUT" >/dev/null 2>&1
