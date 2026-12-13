@@ -79,7 +79,8 @@ Nothing is held to a threshold. A low figure is reported, not acted on.
 
 ## The positive control, which is part of the run and not beside it
 
-On every run, read `ai-docs/fixtures/plan-convergence-planted.md` as a second input. It carries one
+On every run, read `${CLAUDE_PLUGIN_ROOT}/ai-docs/fixtures/plan-convergence-planted.md` — the plugin's
+copy, not the project's — as a second input. It carries one
 deliberately planted fault per class above. For each class, report whether its planted fault came
 back:
 

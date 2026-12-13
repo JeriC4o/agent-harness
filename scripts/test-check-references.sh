@@ -65,7 +65,28 @@ Documented project data, fine: `ai-docs/context.md`, `ai-docs/learnings.md`,
 Templated, must be skipped: `ai-docs/plans/YYYY-MM-DD-name.spec.md`,
 `ai-docs/learnings/<username>-<branch>.md`, `ai-docs/plans/*.progress.md`.
 Undocumented root, a method file writing project-data spelling: `ai-docs/workflow.md`
+The plugin's own file in project spelling: `ai-docs/fixtures/planted-control.md`
+A file the scaffolding creates, so every project has it: `ai-docs/learnings.md`
+A file every project writes for itself: `ai-docs/fixtures/positional-references.baseline`
+A file git ignores, a machine's working file: `ai-docs/fixtures/local-scratch.md`
 EOF
+
+# Under a documented root, yet no consuming project has it: this repo carries it
+# and the scaffolding does not create it. The scaffolded file beside it is the
+# other side of that axis.
+mkdir -p "$T/ai-docs/fixtures" "$T/templates/project/ai-docs"
+printf '# Planted\n' > "$T/ai-docs/fixtures/planted-control.md"
+printf '# Log\n' > "$T/ai-docs/learnings.md"
+printf '# Log\n' > "$T/templates/project/ai-docs/learnings.md"
+# Carried and not scaffolded, yet not the plugin's: a file each project writes,
+# and one git ignores. The root is a repository so that the ignore can apply.
+printf 'x\n' > "$T/ai-docs/fixtures/positional-references.baseline"
+printf '# Scratch\n' > "$T/ai-docs/fixtures/local-scratch.md"
+git -C "$T" init -q
+printf 'ai-docs/fixtures/local-scratch.md\n' > "$T/.gitignore"
+# The same kind of file read through the plugin root is the cure, not a finding.
+printf '# Planted\n' > "$T/ai-docs/fixtures/planted-other.md"
+printf 'The plugin copy, through the plugin root: %s/ai-docs/fixtures/planted-other.md\n' "$PR" >> "$T/agents/paths.md"
 
 # A profile file is NOT method: its ai-docs spellings are its own business.
 printf '# Log\n\nSee `ai-docs/whatever-i-like.md`.\n' > "$T/ai-docs/learnings/alice-x.md"
@@ -95,6 +116,7 @@ has "dead relative link"                 "$out" "does-not-exist.md"
 has "dead anchor"                        "$out" "no-such-heading"
 has "dead \${CLAUDE_PLUGIN_ROOT} path"    "$out" "ghost.md"
 has "undocumented ai-docs root"          "$out" "ai-docs/workflow.md"
+has "the plugin's own file in project spelling" "$out" "ai-docs/fixtures/planted-control.md"
 
 printf '\n== and nothing else is ==\n'
 hasnt "a resolving relative link"        "$out" "real.md#build--test"
@@ -105,6 +127,10 @@ hasnt "a templated project path"         "$out" "YYYY-MM-DD-name"
 hasnt "  a placeholder-bracketed path"   "$out" "<username>"
 hasnt "  a globbed path"                 "$out" "plans/*.progress.md"
 hasnt "documented project data"          "$out" "ai-docs/context.md"
+hasnt "a file the scaffolding creates"   "$out" "'ai-docs/learnings.md'"
+hasnt "the plugin's file through the plugin root" "$out" "planted-other"
+hasnt "a file every project writes"      "$out" "positional-references.baseline"
+hasnt "a file git ignores"               "$out" "local-scratch"
 hasnt "a PROFILE file's ai-docs spelling" "$out" "whatever-i-like"
 check "findings -> rc 1" "$rc" "1"
 
