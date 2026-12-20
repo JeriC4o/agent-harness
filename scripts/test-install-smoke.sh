@@ -51,8 +51,16 @@ NAME=$(jq -r '.name' "${ROOT}/.claude-plugin/plugin.json")
 MARKET=$(jq -r '.name' "${ROOT}/.claude-plugin/marketplace.json")
 
 printf '\n== the sandbox starts empty ==\n'
-out=$(claude plugin list 2>&1)
-has "no plugins installed yet" "$out" "No plugins installed"
+# Read from the JSON listing, not the text one: from Claude Code 2.1.352 an empty
+# config lists the CLI's own built-in plugins, each `@builtin` and `✔ enabled`, so
+# the text no longer says "No plugins installed" and a text match on `✔ enabled`
+# is met before anything is installed.
+others=$(claude plugin list --json 2>/dev/null | jq -r '[.[] | select(.id | endswith("@builtin") | not)] | length')
+case "$others" in
+  0) ok "no plugins installed yet" ;;
+  ''|*[!0-9]*) bad "no plugins installed yet -- the JSON listing could not be read" ;;
+  *) bad "no plugins installed yet -- $others non-built-in plugin(s) listed" ;;
+esac
 
 printf '\n== marketplace add from the working tree ==\n'
 out=$(claude plugin marketplace add "$ROOT" 2>&1); rc=$?
@@ -65,7 +73,9 @@ if [ "$rc" = "0" ]; then ok "install succeeds"; else bad "install succeeds (rc=$
 
 printf '\n== it LOADS -- the check the other suites cannot make ==\n'
 out=$(claude plugin list 2>&1)
-has "status is enabled" "$out" "✔ enabled"
+on=$(claude plugin list --json 2>/dev/null | jq -r --arg id "${NAME}@${MARKET}" '.[] | select(.id == $id) | .enabled')
+if [ "$on" = "true" ]; then ok "status is enabled"
+else bad "status is enabled (${NAME}@${MARKET} recorded enabled=[$on])"; fi
 case "$out" in
   *"failed to load"*) bad "no load error (got: $(printf '%s' "$out" | grep -i 'Error:' | head -1))" ;;
   *)                  ok "no load error" ;;
