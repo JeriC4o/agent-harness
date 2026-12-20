@@ -1,5 +1,8 @@
 # Promotion candidates
 
+> **Switched off**, with the Learning Log: no candidate is drafted and no sweep reads this directory. The
+> contract below binds only once the log is switched back on.
+
 A lesson learned in this project stays in this project. This directory is the **only** way one can reach
 the shared harness, and it exists so that crossing costs something deliberate.
 

@@ -144,13 +144,13 @@ Companion to `${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md § Agent Docs`. That t
 ### `ai-docs/learnings.md`
 
 **Purpose.** Learning Log ARCHIVE — the history half of the `/improve` feed, and the destination of `/improve`'s fold. **No NEW entry is authored here.**
-**Writer.** `/improve`'s fold (appends folded per-branch files verbatim at EOF); `self-improve` for `Escalated?` / `Superseded by:` backfills.
+**Writer.** None while the Learning Log is switched off ([`${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md` § Learning Log](${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md#learning-log)). Once on: `/improve`'s fold (appends folded per-branch files verbatim at EOF); `self-improve` for `Escalated?` / `Superseded by:` backfills.
 **Lifecycle.** Append-only; never edited or deleted.
 
 ### `ai-docs/learnings/`
 
 **Purpose.** Per-branch entry files, `<username>-<branch>.md` — where every NEW Learning Log entry goes. Read as one history with the archive: `ai-docs/learnings.md ai-docs/learnings/*.md`.
-**Writer.** Any session that violates a rule or confirms a non-obvious protocol; `self-improve` for `Escalated?` / `Superseded by:` backfills.
+**Writer.** None while the Learning Log is switched off ([`${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md` § Learning Log](${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md#learning-log)). Once on: any session that violates a rule or confirms a non-obvious protocol; `self-improve` for `Escalated?` / `Superseded by:` backfills.
 **Lifecycle.** Append-only per file; a file is deleted only by `/improve`'s fold, once it is identical to the copy on the default branch.
 **When to read.** Derivation of the filename: `${CLAUDE_PLUGIN_ROOT}/docs/templates/learnings-entry-format.md` § Target file. Directory contract + fold: `ai-docs/learnings/README.md`.
 

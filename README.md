@@ -2,7 +2,7 @@
 
 Multiagentic workflow harness — a Claude Code **plugin** carrying a spec workflow for each task, a reactive
 bugfix loop, skeptical review subagents, and enforcement hooks. Install it once, use it in every project;
-each project keeps its own context and its own learning log.
+each project keeps its own context.
 
 Everything in the plugin is **tool-neutral**: git + GitHub for VCS and review, `%PLACEHOLDER%` tokens for
 the build, test, format and lint commands each project fills in.
@@ -87,7 +87,7 @@ Prefer to do it by hand? Copy `templates/project/` into the repo root, replace `
 | Review a whole branch | `/harness:project-review` |
 | Clean up after a merge | `/harness:pr-merged` — from the merged branch |
 | Check the profile is still sound | `/harness:ai-audit project` — placeholders, dead commands, registry, gitignore |
-| Turn repeated corrections into rules | `/harness:improve` — when ≥3 unescalated entries have piled up |
+| Turn repeated corrections into rules | `/harness:improve` — switched off for now |
 | Audit the instruction files themselves | `/harness:ai-audit` |
 | See where a session's tokens went | `scripts/trace-tokens.sh <session.jsonl>` — per-turn and per-skill spend |
 | Find out why a run went in circles | `/harness:inspect` — loops, gates re-run with nothing changed, review rounds that burned their cap |
@@ -95,8 +95,8 @@ Prefer to do it by hand? Copy `templates/project/` into the repo root, replace `
 | Report a harness defect from the project that hit it | `/harness:report-defect` — drafts a report, runs it through the redaction gate, and files it upstream only after you approve the text |
 
 What accumulates in the repo as you work: specs and designs in `ai-docs/plans/` (moved to `done/` on
-completion), and corrections in `ai-docs/learnings/<user>-<branch>.md`. **The learning log is per project
-and committed with the code** — lessons from one repo never leak into another.
+completion). **The learning log is switched off**: agents no longer record their mistakes in
+`ai-docs/learnings/`, and no rule is made from the records already there. They stay where they are.
 
 ### Where the tokens went
 
@@ -175,9 +175,8 @@ defaults to 5× the median turn because 3× flagged one turn in five, which is a
 Two things it will tell you that a quieter tool would not. **A signature that could not run says so** — the
 `current_step` checks need progress-file writes, and a session without them reports `unavailable`, never a
 silent zero, because a silent zero is indistinguishable from clean. And **the inspector proposes, it never
-edits**: findings become Learning Log entries with `Escalated? no`, and escalation stays with
-`/harness:improve` across accumulated evidence. Fixing the rule in the same breath as judging it is grading
-your own work.
+edits**: each confirmed defect comes with a proposed fix, and an approved one goes into a ticket or through
+`/harness:report-defect`. Fixing the rule in the same breath as judging it is grading your own work.
 
 ### Is the backlog growing faster than the work ships
 
@@ -287,12 +286,12 @@ ai-docs/                   this repo's own profile + plan/learning data
 | `/harness:context-reset` | Group handoff for large tasks, and the compaction-recovery protocol every orchestrator re-enters through. |
 | `/harness:project-review` | Whole-repository review: findings table → fix loop → self-review until APPROVE. |
 | `/harness:pr-merged` | Post-merge cleanup: switch to the default branch, pull, drop the branch's progress files, delete the branch. |
-| `/harness:improve` | Folds merged learning files into the archive, finds repeating corrections, proposes rule escalations — and drafts promotion candidates for lessons that are about the method. |
-| `/harness:improve-global` | Run in the harness repo: sweeps candidates across every registered project and promotes a rule once ≥2 of them hit it. |
+| `/harness:improve` | **Switched off: says so and stops.** When on: folds merged learning files into the archive, finds repeating corrections, proposes rule escalations — and drafts promotion candidates for lessons that are about the method. |
+| `/harness:improve-global` | **Switched off: says so and stops.** When on, run in the harness repo: sweeps candidates across every registered project and promotes a rule once ≥2 of them hit it. |
 | `/harness:ai-audit [global\|project]` | Audits an instruction surface: `global` checks the harness method files; `project` checks your profile — unresolved placeholders, commands that do not resolve, registry coherence, candidate hygiene, gitignore coverage. Detects the surface if you omit it. |
 | `/harness:harness-init` | Scaffolds the project profile and registers the repo. Run once per project; idempotent. |
 | `/harness:report-defect` | Files a defect in the *harness* from the project that hit it: drafts a report into `ai-docs/feedback/`, runs it through `check-candidate.sh --mode report`, shows it to you, and only then files it against the repository named in the installed manifest — so a fork files against itself. A local ledger stops the same defect being filed twice. |
-| `/harness:inspect` | Reads a finished session and reports where the harness wasted effort — loops, gates re-run without a state change, review rounds that burned their cap. Proposes learning entries; never edits an instruction file. |
+| `/harness:inspect` | Reads a finished session and reports where the harness wasted effort — loops, gates re-run without a state change, review rounds that burned their cap. Proposes fixes; never edits an instruction file. |
 
 Subagents, all ten: `spec-writer`, `design`, `design-review`, `self-review`, `review-findings`,
 `self-improve`, `learnings-escalation-audit`, `inspector`, `fix-scout`, `fix-apply`. Re-derive with
@@ -443,7 +442,7 @@ unnarrowed, after review approves.
   plan in the progress file — the owning subagent does. Violating that is how transcribed-instead-of-written docs drift.
 - **Durable state survives compaction.** Every orchestrator carries a compaction-recovery callout at the
   top of its body and a `.progress.md` on disk, so a truncated session re-enters where it left off.
-- **The Learning Log is append-only, and per project.** Corrections go to
+- **The Learning Log is append-only, and per project — and switched off for now.** When on, corrections go to
   `ai-docs/learnings/<user>-<branch>.md` in the project they happened in. Escalating a lesson into the
   *harness* — where it would change behaviour for every project — is deliberately a separate act: the
   lesson must first be abstracted into a **promotion candidate** that passes a mechanical redaction gate

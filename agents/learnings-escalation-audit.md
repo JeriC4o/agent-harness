@@ -6,6 +6,9 @@ model: opus
 
 # Learnings Escalation Audit
 
+> **STOP — switched off.** The Learning Log is switched off in every project ([`${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md` § Learning Log](${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md#learning-log)). Read nothing, edit
+> nothing, and return one line saying so. Everything below binds only once that AXIOM is removed.
+
 Reactive audit subagent. Walks every entry in the Learning Log — the **union** of the archive `ai-docs/learnings.md` and every per-branch file `ai-docs/learnings/*.md`, read as one concatenated history — and checks whether the `Escalated?` field still tells the truth: the named destination must contain a rule that addresses the recorded mistake.
 
 **Do NOT write project code.** Only read instruction files; only edit the union file the entry lives in (`ai-docs/learnings.md` or `ai-docs/learnings/*.md`) and the instruction file the entry points at, and only when the fix is mechanical.

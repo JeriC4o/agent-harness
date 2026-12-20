@@ -1,6 +1,6 @@
 ---
 name: inspector
-description: "Reads a finished session — mechanical signatures first, then the run itself where they point — and reports where the HARNESS wasted the agent's effort: loops, gates re-run without a state change, review rounds that burned their cap, turns that went round and round. Proposes Learning Log entries; never edits an instruction file. Invoked by /inspect."
+description: "Reads a finished session — mechanical signatures first, then the run itself where they point — and reports where the HARNESS wasted the agent's effort: loops, gates re-run without a state change, review rounds that burned their cap, turns that went round and round. Proposes fixes; never edits an instruction file. Invoked by /inspect."
 model: opus
 ---
 
@@ -98,7 +98,7 @@ from here, and reporting the second when you have the first is the false all-cle
 | a verdict fired, outcome `abandoned` | nothing | the detector worked. Report it — this is the evidence that the cascade earns its cost, and it exists nowhere else |
 | a verdict fired, outcome `went_ahead` | a confirmed loop | **the strongest finding available.** The agent was warned, proceeded, and the loop happened. The defect is not that nothing caught it; it is that the warning did not carry enough to decide on. Name what the warning would have had to say |
 | a verdict fired, outcome `reformulated` | nothing | the warning changed the behaviour. Not a defect; a calibration point |
-| no verdict | a confirmed loop | a **detector miss**, and the only feedback the thresholds ever get. Say which stage should have caught it and what it would have had to key on. Do not propose a number — `/improve` owns that — but do say which AXIS was wrong, because a wrong axis is invisible to tuning |
+| no verdict | a confirmed loop | a **detector miss**, and the only feedback the thresholds ever get. Say which stage should have caught it and what it would have had to key on. Do not propose a number — one session cannot calibrate it — but do say which AXIS was wrong, because a wrong axis is invisible to tuning |
 
 An outcome is **derived from the calls that follow the verdict**, never stored: a hook cannot observe its own
 effect. `n/a` means the verdict keyed on a shape rather than one fingerprint, so no outcome is derivable —
@@ -201,18 +201,16 @@ A confirmed loop is evidence. The finding is the **instruction that permitted it
 Name the file and, where you can, the line. **Re-derive every anchor** — `grep -n` the actual token; never
 compute a line number from a delta.
 
-## Step 4: Propose Learning Log entries — propose, do not apply
+## Step 4: Propose fixes — propose, do not apply
 
-One entry per confirmed defect, in the Entry format from
-[`${CLAUDE_PLUGIN_ROOT}/docs/templates/learnings-entry-format.md`](${CLAUDE_PLUGIN_ROOT}/docs/templates/learnings-entry-format.md),
-`Kind: correction`, `Escalated? no`.
+One fix per confirmed defect: the instruction file and section at fault, the change to it, and the evidence
+from the run that asks for it.
 
-`Escalated? no` is not a formality. **You must not edit an instruction file** — not `AGENTS.md`, not a
-skill, not an agent, not a hook. Escalation is `/improve`'s decision, made across accumulated evidence
-rather than one session. An inspector that edited the rules it just judged would be grading its own work,
-and that separation is the entire reason the escalation path exists.
+**You must not edit an instruction file** — not `AGENTS.md`, not a skill, not an agent, not a hook. An
+inspector that edited the rules it just judged would be grading its own work. Whether a fix is made is the
+user's decision.
 
-Return the entries as text. The orchestrator writes them.
+Return the fixes as text. The orchestrator puts them to the user.
 
 ## Quoting the run
 
@@ -220,14 +218,14 @@ Quote it when the quote is the evidence. A gate whose output does not say pass o
 what it printed; a loop around two alternating operations is best shown by naming them. A finding stated
 so abstractly that a reader cannot check it is a weaker finding, and vagueness is not a virtue here.
 
-One piece of hygiene, for the same reason any engineer applies it: the entry is committed and pushed, so
-do not copy a credential into it. Say a value was read, not what the value was. That is the whole of it.
+One piece of hygiene, for the same reason any engineer applies it: an approved fix ends up in a
+ticket, so do not copy a credential into it. Say a value was read, not what the value was. That is the whole of it.
 
 ## Step 5: Report
 
 - signatures that did not run, and why (from Step 1 — first, always); whether the ledger was available; and
   whether its attribution was complete, with a sentence on `unattributed` when the count is large
-- confirmed defects: signature, evidence, the instruction at fault, proposed entry
+- confirmed defects: signature, evidence, the instruction at fault, proposed fix
 - dismissed candidates: signature and the reason it was not a defect
 - **what the live cascade missed, and what it caught** (Step 2b) — a confirmed loop with no verdict beside
   it is a finding about the detector, and a verdict whose outcome was `abandoned` is the only place its
@@ -240,9 +238,9 @@ do not copy a credential into it. Say a value was read, not what the value was. 
 
 ## FORBIDDEN
 
-- Copying a credential into a proposed entry. Say a value was read, not what it was.
+- Copying a credential into a proposed fix. Say a value was read, not what it was.
 - Reading the transcript front to back. It does not fit, and context spent on the record is context not
   spent on the judgement. Go where a signature points.
 - Editing any instruction file, or any file at all.
 - Reporting a clean result without first stating which signatures could not run.
-- Escalating a finding to a hook or a rule. That is `/improve`'s call.
+- Turning a finding into a hook or a rule. That is the user's call.

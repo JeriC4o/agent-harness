@@ -70,7 +70,7 @@ A 10-line worked example (concrete file paths, concrete commands, concrete expec
 | 1 | Stick rule uses stick verbs (*MUST* / *NEVER* / *MUST NOT* / *FORBIDDEN*) | `major` |
 | 2 | Carrot rule uses carrot verbs (*Default to* / *Prefer*) | `major` |
 | 3 | AXIOM blockquote has trigger column + action column | `minor` |
-| 4 | `## Patterns` block carries "Why." paragraph + cite to a Learning Log entry (`ai-docs/learnings.md` or `ai-docs/learnings/*.md`) | `minor` |
+| 4 | `## Patterns` block carries "Why." paragraph + cite to a Learning Log entry (`ai-docs/learnings.md` or `ai-docs/learnings/*.md`); the cite is not asked for while the log is switched off | `minor` |
 | 5 | Cross-surface duplicate detected → keep canonical, link sister | `minor` |
 | 6 | Body > 5KB and has no extraction anchor in `ai-docs/` | `nit` |
 | 7 | Vague trigger ("when appropriate", "when needed") | `nit` |
@@ -80,5 +80,7 @@ A 10-line worked example (concrete file paths, concrete commands, concrete expec
 | 11 | Cross-shape drift detected (verb shape ≠ rule shape) | `major` |
 
 ## Propagation rule for new patterns
+
+**Suspended while the Learning Log is switched off** ([`${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md` § Learning Log](${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md#learning-log)): a new pattern is added with no entry.
 
 When a new pattern is added to a `## Patterns` block in any skill / agent / AGENTS.md section, also add a `Kind: validation` entry to `ai-docs/learnings/<username>-<branch>.md` whose `Rule:` line names the same surface — `/ai-audit` Checklist N verifies the bidirectional `## Patterns` ↔ `Kind: validation` coherence at run time. Patterns without a back-link to a validation entry flag `major`.

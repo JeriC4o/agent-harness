@@ -30,7 +30,7 @@ acting as its own plugin marketplace. Consuming projects keep their own profile 
 
 - **What it is.** A method-level lesson abstracted out of one project's Learning Log, carrying no project
   identifiers, eligible to be swept into the harness by a future cross-project `/improve-global`.
-- **Status.** Implemented. Written by `/harness:improve` Step 5b into
+- **Status.** Implemented, switched off with the Learning Log. When on, written by `/harness:improve` Step 5b into
   `ai-docs/learnings/.promote/`, gated by `scripts/check-candidate.sh`, swept by
   `scripts/collect-candidates.sh` for `/harness:improve-global`.
 
@@ -248,7 +248,7 @@ failure, else 2 on any could-not-run, else 0.
 
 # Open questions
 
-- `GH-10` — the ≥2-distinct-projects promotion threshold is reasoned, not observed. Revisit once two
+- `GH-10` — on hold while the Learning Log is switched off: the ≥2-distinct-projects promotion threshold is reasoned, not observed. Revisit once two
   projects carry candidates.
 - `GH-116` — two bounds of the plan-invariants verification, neither of which any gate reports. The first
   is this entry's own, recorded against a corpus of **122 pages** as that branch left it; the second is
@@ -271,7 +271,7 @@ failure, else 2 on any could-not-run, else 0.
   the bound `GH-130` created, written down rather than left to be rediscovered: the decision rests on a
   human's approval of a pull request being the approval of the edits in it, so what this entry keeps open
   is what a later reader does about the bound.
-- `GH-11` — `/harness:improve` Step 5b has never produced a candidate on a real Learning Log; every part
+- `GH-11` — on hold with it: `/harness:improve` Step 5b has never produced a candidate on a real Learning Log; every part
   is unit-tested, the path is not.
 - `GH-72` — the tier-1 fan-out signal became reachable when the hook started reading `agent_id` off the
   payload. Its bar, `na > 1`, is inherited from a time when the signal could not fire at all, so it has

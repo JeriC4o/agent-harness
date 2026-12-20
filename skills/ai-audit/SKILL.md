@@ -1,6 +1,6 @@
 ---
 name: ai-audit
-description: "Two-phase instruction audit over one of two surfaces. Surface `global` audits the harness method files; `project` audits a consuming project profile (unresolved placeholders, dead commands, registry coherence, candidate hygiene, gitignore coverage). Phase 1 verifies every Learning Log `Escalated?` claim points to a rule that exists; Phase 2 reads the instruction files against the documented contracts and proposes fixes."
+description: "Two-phase instruction audit over one of two surfaces. Surface `global` audits the harness method files; `project` audits a consuming project profile (unresolved placeholders, dead commands, registry coherence, candidate hygiene, gitignore coverage). Phase 1, which verifies every Learning Log `Escalated?` claim points to a rule that exists, is SWITCHED OFF with the log; Phase 2 reads the instruction files against the documented contracts and proposes fixes."
 model: opus
 disable-model-invocation: true
 argument-hint: "[global|project] [phase1|phase2]"
@@ -53,6 +53,9 @@ Argument received: `$ARGUMENTS`
 
 ## Phase 1 — Escalation audit (subagent)
 
+> **Switched off with the Learning Log** ([`${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md` § Learning Log](${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md#learning-log)). Do not spawn the subagent: say Phase 1 was not run and why,
+> then go to Phase 2, or stop when `phase1` alone was asked for.
+
 Skip if `phase2` was requested. Runs on **either** surface — each has its own Learning Log, and the
 subagent audits whichever repo it is pointed at.
 
@@ -80,8 +83,11 @@ After the subagent reports back:
 
 Skip if `phase1` was requested.
 
+> **Letters L, N and T are switched off too**: they judge the log and its promotion candidates. Report them as
+> not run, never as passed, and leave the `T` lines `audit-project.sh` prints out of the findings.
+
 **On the `project` surface, start here** — run the mechanical checks first, then apply only the applicable
-letters (A, C, L, M, N) to the profile files:
+letters (A, C, M; L and N once the log is on) to the profile files:
 
 ```bash
 ${CLAUDE_PLUGIN_ROOT}/scripts/audit-project.sh <project-dir>
@@ -184,7 +190,7 @@ Show user a numbered list of findings with proposed fixes:
 
 > **File-size sub-check (35,000–39,999 char band) is ACTIONABLE `minor`, not passive heads-up.** Recurring misclassification: large instruction files (e.g. AGENTS.md at ~36k chars) get tagged "Heads-up surfaced (no fix this pass)" and extraction is deferred. The early-warning band exists specifically to give one full `/task` cycle of headroom before the file crosses 40k. Treat the band as actionable: present an extraction plan (which verbose subsections move to which page reached by link, with an anchored pointer left behind) and ask the user to approve per the `minor` rule above. Do NOT defer to "next `/ai-audit`" — that wastes the headroom.
 
-Apply approved fixes via `Edit` / `Write`. Write a new entry to `ai-docs/learnings/<username>-<branch>.md` ([§ Target file](${CLAUDE_PLUGIN_ROOT}/docs/templates/learnings-entry-format.md#target-file)) per AGENTS.md "Learning Log" format **only if** the audit revealed a *new* class of mistake worth tracking. New entries never go into the archive.
+Apply approved fixes via `Edit` / `Write`. While the Learning Log is on, write a new entry to `ai-docs/learnings/<username>-<branch>.md` ([§ Target file](${CLAUDE_PLUGIN_ROOT}/docs/templates/learnings-entry-format.md#target-file)) per AGENTS.md "Learning Log" format **only if** the audit revealed a *new* class of mistake worth tracking. New entries never go into the archive.
 
 ### Step 2.6: Verify
 
@@ -210,7 +216,7 @@ If `ai-docs/learnings.md` or anything under `ai-docs/learnings/` was modified or
 | Before | Check |
 |---|---|
 | Phase 1 spawn | not on the default branch OR no edits planned? |
-| Phase 1 done | subagent reported every `needs user judgment` item? |
+| Phase 1 done | reported as not run while switched off; once on, subagent reported every `needs user judgment` item? |
 | Phase 2 fetch | all three docs successfully fetched? |
 | Phase 2 apply | `major` / `blocker` user-approved? |
 | Commit | `jq .` passes on settings.json? frontmatter still valid? cross-references re-verified? |
@@ -218,7 +224,7 @@ If `ai-docs/learnings.md` or anything under `ai-docs/learnings/` was modified or
 ## Anti-patterns
 
 - Do **not** rewrite Learning Log history — `ai-docs/learnings.md` **and** every `ai-docs/learnings/*.md` are append-only. Phase 1 may only correct `Escalated?` / `Superseded by:` of an existing entry, on either surface, or add a *new* corrective entry (which goes to the per-branch file, never the archive).
-- Do **not** invent rules. The audit finds compliance gaps in *existing* rules; new rules go through `/improve`.
+- Do **not** invent rules. The audit finds compliance gaps in *existing* rules; a new rule is named to the user, who decides.
 - Do **not** skip the `claude-code-guide` spawn in Phase 2.
 - Do **not** auto-resolve a blocker without surfacing.
 - Do **not** edit `.claude/settings.local.json` — user-local.

@@ -6,6 +6,9 @@ model: opus
 
 # Self-Improve Subagent
 
+> **STOP — switched off.** The Learning Log is switched off in every project ([`${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md` § Learning Log](${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md#learning-log)). Read nothing, edit
+> nothing, and return one line saying so. Everything below binds only once that AXIOM is removed.
+
 Deep corrections analysis subagent. Invoked via `/improve` when corrections have accumulated.
 
 **Do NOT write code.** Only analyze, propose changes to instructions, show diffs.

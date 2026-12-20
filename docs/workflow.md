@@ -118,6 +118,8 @@ memory or from an absolute path.
 (The heading names the archive because its slug is a live link target from `AGENTS.md`; the rule below
 binds on the whole Learning Log — `ai-docs/learnings.md` **and** `ai-docs/learnings/*.md`.)
 
+**This section binds only while the log is on; it is switched off** ([`${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md` § Learning Log](${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md#learning-log)).
+
 Before every `git commit` during a PR task, check `git status` for `ai-docs/learnings.md` **and** for
 `ai-docs/learnings/`. If either is modified or untracked, stage it together with the related code changes —
 learnings are part of the task deliverable and must be visible in the PR diff. New entries go to the
