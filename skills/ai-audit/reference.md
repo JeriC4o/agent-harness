@@ -40,7 +40,7 @@ Per the official Claude Code docs:
 
 - Each hook event name is one of the documented set (`SessionStart`, `PreToolUse`, `PostToolUse`, etc. — confirm against `hooks-guide`).
 - Matchers are valid tool name patterns.
-- Hook commands fail closed (`exit 2` for blocking) where intended; non-blocking informational hooks use stderr without `exit 2`.
+- Hook commands fail closed (`exit 2` for blocking) where intended; a non-blocking informational hook exits 0 and prints ONE JSON object on stdout — `hookSpecificOutput.additionalContext` for the agent, `systemMessage` for the person. Its stderr at exit 0 reaches nobody, so a message written there is a finding. At a stop, `additionalContext` continues the turn, so a message for the agent there has to wait for its next tool call.
 - Timeouts are reasonable (≤30s default, longer only when the work demands it).
 - Commands quote `$CLAUDE_PROJECT_DIR` and other env vars correctly — no shell injection footguns.
 

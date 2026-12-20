@@ -79,6 +79,18 @@ else
   harness_ledger_report_once() { :; }
 fi
 
+# THIS HOOK IS THE DELIVERER of notices other hooks could not deliver
+# themselves (GH-197): a Stop hook's finding, a subagent's, the ledger alarm.
+# Each waits in notice-queue.sh under its session and agent, and this hook --
+# PreToolUse on every tool, unguarded -- is the one that runs before the
+# agent's next call. Sourced on its own, not only through ledger-write.sh, so a
+# missing writer does not also stop the delivery; absent, nothing is delivered.
+if [ -n "$HERE_LIB" ] && [ -r "${HERE_LIB}/notice-queue.sh" ]; then
+  . "${HERE_LIB}/notice-queue.sh"
+else
+  harness_notice_take() { HARNESS_NOTICE_AGENT=""; HARNESS_NOTICE_PERSON=""; }
+fi
+
 LEDGER_DIR="${HARNESS_LOOP_DIR:-${HOME}/.claude/harness/loops}"
 TAIL_N="${HARNESS_LOOP_TAIL:-20}"
 THRESHOLD="${HARNESS_LOOP_THRESHOLD:-3}"
@@ -94,7 +106,8 @@ RETRY_MIN="${HARNESS_LOOP_RETRY_MIN:-2}"
 # SILENCE IS THE DEFAULT AND NOT THE GUARANTEE. The one deliberate exception is
 # the unwritable ledger, which says so once per session -- losing that file
 # disables this detector entirely, which is not a cost of one row. See
-# hooks/lib/ledger-write.sh.
+# hooks/lib/ledger-write.sh; the sentence reaches the agent through finish()
+# below, like every other notice.
 in=$(cat 2>/dev/null) || exit 0
 [ -n "$in" ] || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
@@ -136,12 +149,42 @@ IFS=$(printf '\t') read -r sid tool fp agent <<<"$meta"
 if [ -z "${sid:-}" ] || [ "$sid" = "-" ]; then exit 0; fi
 if [ -z "${tool:-}" ] || [ "$tool" = "-" ]; then exit 0; fi
 
+# EVERY EXIT FROM HERE ON GOES THROUGH finish(), because everything this run
+# has to say leaves as ONE JSON object on stdout or not at all. Claude Code
+# discards a hook's stderr at exit 0, and reads stdout as JSON only when it is
+# a single object: two objects, or a line before one, is plain text, and the
+# agent gets neither. So the calling agent's queued notices are merged into the
+# object this run would print anyway -- alone when nothing else fires, beside
+# the `ask` when it does.
+#
+# It drains AFTER the ledger writes, so on the MAIN agent's call an alarm one
+# of them just queued is delivered in this same call. On a subagent's call it
+# is not: the alarm is queued for the main agent, and waits for its next call.
+# The person sees a notice only when it was queued for them too: the Stop
+# findings were already shown at Stop.
+#   finish [own additionalContext] [ask reason]
+finish() {
+  local ctx="${1:-}"
+  harness_notice_take "$sid" "$agent"
+  [ -z "$HARNESS_NOTICE_AGENT" ] || ctx="${ctx:+${ctx}
+
+}${HARNESS_NOTICE_AGENT}"
+  [ -n "$ctx" ] || exit 0
+  # Built by jq, never by printf: the texts carry paths and quotes. A jq that
+  # fails prints nothing, which costs these notices and never the tool call.
+  jq -nc --arg c "$ctx" --arg r "${2:-}" --arg p "$HARNESS_NOTICE_PERSON" '
+    {hookSpecificOutput: ({hookEventName: "PreToolUse", additionalContext: $c}
+      + (if $r == "" then {} else {permissionDecision: "ask", permissionDecisionReason: $r} end))}
+    + (if $p == "" then {} else {systemMessage: $p} end)' 2>/dev/null
+  exit 0
+}
+
 ledger="${LEDGER_DIR}/${sid}.jsonl"
 # A ledger directory that cannot be CREATED disables the detector exactly as
 # surely as one that cannot be written, so it reports through the same path
 # rather than exiting quietly. Covering one and not the other is the partial
 # alarm this change is replacing.
-mkdir -p "$LEDGER_DIR" 2>/dev/null || { harness_ledger_report_once "$sid" "$ledger"; exit 0; }
+mkdir -p "$LEDGER_DIR" 2>/dev/null || { harness_ledger_report_once "$sid" "$ledger"; finish; }
 
 # Read BEFORE appending, so the count is of PRIOR occurrences and the current
 # call is added to it explicitly. Appending first and then counting would make
@@ -177,7 +220,7 @@ fi
 
 harness_ledger_append "$sid" "$ledger" "$entry" || true
 
-[ -n "$verdict" ] || exit 0
+[ -n "$verdict" ] || finish
 set -- $verdict
 # span falls back to the requested window rather than being read bare: under
 # `set -u` a bare "$4" ABORTS on a three-field verdict line, and this file's
@@ -258,8 +301,9 @@ vrow=$(jq -nc --arg s "$kind" --arg t "$tool" --arg f "$fp" \
 # rather than a gate, and a first-tier detector keyed on an exact hash is exactly
 # where a false positive is affordable and a wrong block is not. NOTE that `ask`
 # routes into the normal permission flow, so an already-allow-listed command can
-# pass straight through -- and allow-listed commands are the ones that loop. The
-# stderr line below is therefore the load-bearing half of this report, not decoration.
-printf '[loop-index] %s: %s\n' "$kind" "$why" >&2
-printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"[loop-index] %s"}}\n' "$why"
-exit 0
+# pass straight through -- and allow-listed commands are the ones that loop --
+# and that the reason is shown in the permission prompt, to the person. The
+# same sentence therefore rides as additionalContext in the SAME object, which
+# reaches the agent with the tool result: that is the load-bearing half of this
+# report. It used to be a line on stderr, which the host discards at exit 0.
+finish "[loop-index] ${kind}: ${why}" "[loop-index] ${why}"

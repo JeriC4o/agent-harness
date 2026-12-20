@@ -13,6 +13,12 @@
 # happens ONCE -- across separate hook PROCESSES, which is the only reason the
 # marker is a file.
 #
+# AND THAT IT IS QUEUED, NOT PRINTED (GH-197). Claude Code discards a hook's
+# stderr at exit 0, and a second JSON object on stdout would spoil the one the
+# calling hook prints. So the writer prints nothing at all, and the sentence
+# waits in the notice queue for loop-index.sh to deliver to the main agent and
+# the person. The cases below read it back from that queue.
+#
 # Every guard carries its own positive control, and the controls plant the
 # defect in the SHIPPED helper rather than in a paraphrase of it.
 
@@ -31,8 +37,23 @@ WORK=$(mktemp -d)
 trap 'chmod -R u+rwX "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT INT TERM
 
 [ -r "$LIB" ] || { printf 'test-ledger-write: %s is not readable\n' "$LIB" >&2; exit 2; }
+# The queue's reader, sourced on its own so a writer that stopped sourcing it
+# still leaves the cases a way to look.
+NQ="${HERE}/notice-queue.sh"
+# shellcheck source=/dev/null
+[ -r "$NQ" ] && . "$NQ"
 # shellcheck source=/dev/null
 . "$LIB"
+
+# Take what is queued for the main agent of a session. Called BARE: the take
+# reports through two globals, which a $(...) would discard.
+taken() { # <sid> -> TAKEN_AGENT, TAKEN_PERSON
+  TAKEN_AGENT=""; TAKEN_PERSON=""
+  if command -v harness_notice_take >/dev/null 2>&1; then
+    harness_notice_take "$1" main
+    TAKEN_AGENT="$HARNESS_NOTICE_AGENT"; TAKEN_PERSON="$HARNESS_NOTICE_PERSON"
+  fi
+}
 
 # Each case gets its own TMPDIR so a marker from one case cannot silence the
 # next, and so the suite never writes a marker into the real temp dir -- where
@@ -60,6 +81,8 @@ check "returns 0" "$RC" "0"
 check "the line is on disk" "$(cat "$GOOD")" '{"kind":"call"}'
 check "nothing on stderr" "$(errbytes)" "0"
 check "nothing on stdout either -- a hook's stdout is its protocol channel" "$(outbytes)" "0"
+taken sess-good
+check "and nothing queued" "$TAKEN_AGENT" ""
 call_append sess-good "$GOOD" '{"kind":"result"}'
 check "it APPENDS rather than truncating" "$(wc -l < "$GOOD" | tr -d ' ')" "2"
 
@@ -81,15 +104,18 @@ else
   call_append sess-ro "${RO}/x.jsonl" '{"kind":"call"}'
   check "returns 1, so the caller can skip what depended on the write" "$RC" "1"
   check "  and nothing reaches stdout" "$(outbytes)" "0"
-  err=$(cat "$ERR")
-  has "the report names the consequence first" "$err" "LOOP DETECTION IS DISABLED for this session"
+  # The failure this replaces was the shell's own error leaking out beside
+  # whatever else was printed, and then a sentence on a stream nobody reads.
+  check "  nor stderr, which the host discards at exit 0" "$(errbytes)" "0"
+  taken sess-ro
+  err="$TAKEN_AGENT"
+  has "the queued report names the consequence first" "$err" "LOOP DETECTION IS DISABLED for this session"
   has "  names the path" "$err" "${RO}/x.jsonl"
   has "  says a quiet run is not evidence" "$err" "not evidence that nothing looped"
   has "  tells the reader what to do" "$err" "HARNESS_LOOP_DIR"
   has "  and says it will not repeat" "$err" "once per session"
-  # The failure this replaces was the shell's own error leaking out beside
-  # whatever else was printed. One line, from us, or the fix is half done.
-  check "exactly one line on stderr" "$(wc -l < "$ERR" | tr -d ' ')" "1"
+  check "  and is marked for the person as well as the agent" "$TAKEN_PERSON" "$err"
+  check "exactly one report queued" "$(printf '%s\n' "$err" | grep -c 'LOOP DETECTION IS DISABLED')" "1"
   case "$err" in
     *"ermission denied"*|*"No such file"*)
       bad "a raw shell error leaked through beside the sentence" ;;
@@ -101,14 +127,18 @@ printf '\n-- and it is said ONCE, which is the part that needs a file --\n'
 if [ "$RO_SHUT" = 1 ]; then
   call_append sess-ro "${RO}/x.jsonl" '{"kind":"call"}'
   check "the second append still returns 1" "$RC" "1"
-  check "  but says nothing" "$(errbytes)" "0"
+  taken sess-ro
+  check "  but queues nothing" "$TAKEN_AGENT" ""
   call_append sess-ro "${RO}/other.jsonl" '{"kind":"call"}'
+  taken sess-ro
   check "and a different FILE in the same session is silent too -- the key is the session" \
-        "$(errbytes)" "0"
+        "$TAKEN_AGENT" ""
+  check "  and nothing was printed on either stream throughout" "$(( $(errbytes) + $(outbytes) ))" "0"
 
   printf '\n-- a different session is a different marker, so it DOES report --\n'
   call_append sess-other "${RO}/x.jsonl" '{"kind":"call"}'
-  has "the second session gets its own report" "$(cat "$ERR")" "LOOP DETECTION IS DISABLED"
+  taken sess-other
+  has "the second session gets its own report" "$TAKEN_AGENT" "LOOP DETECTION IS DISABLED"
 
   printf '\n-- the marker is a real file in TMPDIR, and it is named per session --\n'
   check "two markers for two sessions" \
@@ -142,7 +172,8 @@ check "precondition: the ledger exists and its directory is writable" \
       "$( [ -f "$MW" ] && [ -w "$(dirname "$MW")" ] && echo yes || echo no )" "yes"
 call_append sess-mw "$MW" "{\"kind\":\"call\",\"x\":\"${SENTINEL}\"}"
 check "a failed write returns 1" "$RC" "1"
-has "  and reports, although the open was fine" "$(cat "$ERR")" "LOOP DETECTION IS DISABLED"
+taken sess-mw
+has "  and reports, although the open was fine" "$TAKEN_AGENT" "LOOP DETECTION IS DISABLED"
 check "  with nothing actually written" "$(wc -c < "$MW" | tr -d ' ')" "0"
 
 # THE SAME FAILURE ON A LEDGER THAT ALREADY HAS ROWS, which is the realistic
@@ -159,7 +190,8 @@ check "precondition: this ledger is NOT empty" \
       "$( [ -s "$MWF" ] && echo yes || echo no )" "yes"
 call_append sess-mwf "$MWF" "{\"kind\":\"call\",\"x\":\"${SENTINEL}\"}"
 check "a failed write on a non-empty ledger returns 1 too" "$RC" "1"
-has "  and still reports" "$(cat "$ERR")" "LOOP DETECTION IS DISABLED"
+taken sess-mwf
+has "  and still reports" "$TAKEN_AGENT" "LOOP DETECTION IS DISABLED"
 check "  and the earlier rows are untouched" "$(wc -l < "$MWF" | tr -d ' ')" "1"
 unset -f printf
 check "control: the shadow is gone, so the next assertions measure the real builtin" \
@@ -191,6 +223,8 @@ else
   check "  and with nowhere to record the marker, it stays quiet" "$(errbytes)" "0"
   call_append sess-notmp "${RO}/x.jsonl" '{"kind":"call"}'
   check "  on the second call too, rather than once per call forever" "$(errbytes)" "0"
+  taken sess-notmp
+  check "  and queues nothing, having nowhere to put it" "$TAKEN_AGENT" ""
 fi
 chmod 700 "$TMPDIR"
 
@@ -201,7 +235,10 @@ fresh_tmp
 if [ "$RO_SHUT" = 1 ]; then
   ESCAPE="../../escaped"
   call_append "$ESCAPE" "${RO}/x.jsonl" '{"kind":"call"}'
-  has "it still reports" "$(cat "$ERR")" "LOOP DETECTION IS DISABLED"
+  check "its queue landed inside TMPDIR, not above it" \
+        "$(find "$TMPDIR" -maxdepth 1 -name 'harness-notices-*' | wc -l | tr -d ' ')" "1"
+  taken "$ESCAPE"
+  has "it still reports" "$TAKEN_AGENT" "LOOP DETECTION IS DISABLED"
   check "and the marker landed inside TMPDIR, not above it" \
         "$(find "$TMPDIR" -maxdepth 1 -name 'harness-ledger-warned-*' | wc -l | tr -d ' ')" "1"
   # `.` is IN the safe set, so `../../escaped` sanitises to `.._.._escaped`, not

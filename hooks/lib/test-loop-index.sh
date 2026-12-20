@@ -25,6 +25,11 @@ hasnt(){ case "$2" in *"$3"*) bad "$1 (unexpected [$3])" ;; *) ok "$1" ;; esac; 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 export HARNESS_LOOP_DIR="${WORK}/loops"
+# Notices waiting for an agent's next tool call live under the temp dir, and this
+# hook is what delivers them. Pointed into the work tree so no case drains a
+# notice a real session left, and none is left behind.
+export TMPDIR="${WORK}/tmp"; mkdir -p "$TMPDIR"
+NQ="${HERE}/notice-queue.sh"
 
 SID="sess-1"
 MAIN_TP="/tmp/proj/${SID}.jsonl"
@@ -138,8 +143,20 @@ has "  and it says which calls those numbers count" "$o3" \
 # number is right, and a reader of the old noun cannot tell lines from calls
 # from model turns. Asserted on all three kinds, which must agree.
 hasnt "  and never says steps, the noun that hid the unit" "$o3" "steps"
+# THE HALF THAT REACHES THE AGENT. The ask reason is shown in the permission
+# prompt, which an allow-listed call never raises, and stderr at exit 0 is
+# discarded outright (GH-197). So the same sentence rides in additionalContext,
+# in the SAME object -- a second object would turn stdout into plain text.
+check "  stdout is exactly one JSON object" "$(printf '%s' "$o3" | jq -s 'length' 2>/dev/null)" "1"
+ctx3=$(printf '%s' "$o3" | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)
+case "$ctx3" in
+  "[loop-index] loop: this exact call"*) ok "  additionalContext carries the kind and the sentence" ;;
+  *) bad "  additionalContext carries the kind and the sentence (got [${ctx3}])" ;;
+esac
+check "  under the PreToolUse event" \
+      "$(printf '%s' "$o3" | jq -r '.hookSpecificOutput.hookEventName' 2>/dev/null)" "PreToolUse"
 e3=$(fire_err Bash "git status" "$MAIN_TP")
-has "  the stderr half carries it too" "$e3" "[loop-index] loop"
+check "  and nothing goes to stderr, which the host discards at exit 0" "$e3" ""
 
 printf '\n== five record classes, and the reader must filter on kind ==\n'
 reset
@@ -696,7 +713,8 @@ check "a reported loop still exits 0" \
 #
 # An unwritable ledger is not an ordinary swallowed failure. It DISABLES tier 1
 # and tier 2 for the whole session while every tool call still succeeds, so the
-# hook says so once -- on stderr, at rc 0, never as a permissionDecision.
+# hook says so once -- at rc 0, never as a permissionDecision, and on stdout as
+# additionalContext and systemMessage, because stderr at exit 0 reaches nobody.
 printf '\n== an unwritable ledger is REPORTED once, not swallowed and not repeated ==\n'
 UW="${WORK}/unwritable"
 mkdir -p "$UW"
@@ -706,7 +724,7 @@ if [ -w "$UW" ]; then
   cannot "precondition: a chmod 500 ledger dir is still writable here, so this case cannot run"
 else
   ok "precondition: the ledger dir really is unwritable"
-  uw_fire() { # -> rc in UWRC, stderr in $WORK/uwerr
+  uw_fire() { # -> rc in UWRC, stdout in $WORK/uwout, stderr in $WORK/uwerr
     UWRC=0
     jq -nc --arg s "uw-session" --arg tp "$MAIN_TP" \
        '{session_id:$s, transcript_path:$tp, hook_event_name:"PreToolUse",
@@ -716,23 +734,71 @@ else
   }
   uw_fire
   check "it still exits 0 -- a broken ledger must never cost a tool call" "$UWRC" "0"
-  check "  and writes nothing to stdout, which is the protocol channel" \
-        "$(wc -c < "${WORK}/uwout" | tr -d ' ')" "0"
-  uwerr=$(cat "${WORK}/uwerr")
-  has "it names the consequence rather than the errno" "$uwerr" "LOOP DETECTION IS DISABLED"
-  has "  and tells the reader a quiet run proves nothing" "$uwerr" "not evidence that nothing looped"
-  case "$uwerr" in
-    *"ermission denied"*) bad "the raw shell error still leaks beside the sentence" ;;
-    *)                    ok "no raw shell error leaks beside it" ;;
-  esac
+  check "  and prints exactly one object on stdout, the channel the host reads" \
+        "$(jq -s 'length' "${WORK}/uwout" 2>/dev/null)" "1"
+  check "  deciding nothing" \
+        "$(jq -r '.hookSpecificOutput | has("permissionDecision")' "${WORK}/uwout" 2>/dev/null)" "false"
+  uwctx=$(jq -r '.hookSpecificOutput.additionalContext // empty' "${WORK}/uwout" 2>/dev/null)
+  has "the agent is told the consequence rather than the errno" "$uwctx" "LOOP DETECTION IS DISABLED"
+  has "  and that a quiet run proves nothing" "$uwctx" "not evidence that nothing looped"
+  has "the person is told too" "$(jq -r '.systemMessage // empty' "${WORK}/uwout" 2>/dev/null)" "LOOP DETECTION IS DISABLED"
+  check "  and nothing goes to stderr, which the host discards at exit 0" \
+        "$(wc -c < "${WORK}/uwerr" | tr -d ' ')" "0"
   # THE SECOND CALL IS A SEPARATE PROCESS. That is the whole reason the marker
   # is a file, and asserting it inside one shell would measure nothing.
   uw_fire
   check "the SECOND call -- a different process -- exits 0 too" "$UWRC" "0"
   check "  and is silent, so the warning does not repeat for the rest of the session" \
-        "$(wc -c < "${WORK}/uwerr" | tr -d ' ')" "0"
+        "$(( $(wc -c < "${WORK}/uwout") + $(wc -c < "${WORK}/uwerr") ))" "0"
 fi
 chmod 700 "$UW"
+
+printf '\n== notices queued for an agent reach it on its next call, once ==\n'
+# GH-197. A Stop hook has no field that reaches the model without continuing the
+# turn, and the ledger alarm can arise in any hook, so both are queued and THIS
+# hook -- the one that runs before every call -- hands them over. Queued here
+# through the helper itself, so the case measures the deliverer and nothing else.
+if [ -r "$NQ" ]; then
+  # shellcheck source=/dev/null
+  . "$NQ"
+  reset
+  harness_notice_queue "$SID" main agent "NOTICE-ONE for the agent"
+  harness_notice_queue "$SID" main person "NOTICE-TWO for both"
+  o=$(fire Bash "first call" "$MAIN_TP")
+  check "the next call prints exactly one object" "$(printf '%s' "$o" | jq -s 'length' 2>/dev/null)" "1"
+  c=$(printf '%s' "$o" | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)
+  has "  carrying the first notice as additionalContext" "$c" "NOTICE-ONE for the agent"
+  has "  and the second" "$c" "NOTICE-TWO for both"
+  check "  oldest first" "$(printf '%s' "$c" | grep -o 'NOTICE-[A-Z]*' | tr '\n' ' ')" "NOTICE-ONE NOTICE-TWO "
+  check "  under the PreToolUse event" "$(printf '%s' "$o" | jq -r '.hookSpecificOutput.hookEventName' 2>/dev/null)" "PreToolUse"
+  check "  deciding nothing -- a notice is not a permission question" \
+        "$(printf '%s' "$o" | jq -r '.hookSpecificOutput | has("permissionDecision")' 2>/dev/null)" "false"
+  check "  and only the notice marked for the person is shown to the person" \
+        "$(printf '%s' "$o" | jq -r '.systemMessage // empty' 2>/dev/null)" "NOTICE-TWO for both"
+  o=$(fire Bash "second call" "$MAIN_TP")
+  check "the call after it is silent -- a notice is delivered once" "$o" ""
+
+  reset
+  harness_notice_queue "$SID" main agent "NOTICE-MAIN only"
+  o=$(fire Bash "sub call" "$SUB_TP" abc123)
+  check "a subagent's call does not take the main agent's notice" "$o" ""
+  o=$(fire Bash "main call" "$MAIN_TP")
+  has "  which the main agent's next call still receives" \
+      "$(printf '%s' "$o" | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)" "NOTICE-MAIN only"
+
+  reset
+  fire Bash "git status" "$MAIN_TP" >/dev/null
+  fire Bash "git status" "$MAIN_TP" >/dev/null
+  harness_notice_queue "$SID" main agent "NOTICE-BESIDE the ask"
+  o=$(fire Bash "git status" "$MAIN_TP")
+  check "a call that asks AND carries a notice is still one object" "$(printf '%s' "$o" | jq -s 'length' 2>/dev/null)" "1"
+  check "  the ask stands" "$(printf '%s' "$o" | jq -r '.hookSpecificOutput.permissionDecision' 2>/dev/null)" "ask"
+  c=$(printf '%s' "$o" | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)
+  has "  its context opens with the loop sentence" "$c" "[loop-index] loop: "
+  has "  and carries the notice after it" "$c" "NOTICE-BESIDE the ask"
+else
+  bad "notice-queue.sh is not readable at ${NQ}, so the delivery cases cannot be built"
+fi
 
 printf '\n== it is wired into hooks.json as a PreToolUse hook for every tool ==\n'
 wired=$(jq -r '[.hooks.PreToolUse[] | select(.matcher == "*") | .hooks[]

@@ -19,8 +19,24 @@
 #
 # WHAT IT STILL WILL NOT DO, because the contract is unchanged: it never exits
 # non-zero, never emits a permissionDecision, never retries, and never costs
-# the session a tool call. One sentence on stderr, once, and then the session
-# carries on without a detector.
+# the session a tool call. One sentence, once, and then the session carries on
+# without a detector.
+#
+# AND IT PRINTS NOTHING AT ALL (GH-197). The sentence used to go to stderr,
+# which Claude Code discards from a hook that exits 0, so it reached nobody;
+# and stdout is not this file's to use, because the hook sourcing it may print
+# its own JSON object there and a second one turns both into plain text. The
+# sentence is QUEUED instead (notice-queue.sh) for the main agent, marked for
+# the person too, and loop-index.sh delivers it on the main agent's next call.
+
+# The queue writer, resolved beside this file. Absent, the report is lost and
+# nothing else: the append and its status are unaffected.
+if [ -r "${BASH_SOURCE[0]%/*}/notice-queue.sh" ]; then
+  # shellcheck source=/dev/null
+  . "${BASH_SOURCE[0]%/*}/notice-queue.sh"
+else
+  harness_notice_queue() { :; }
+fi
 
 # Append one line to the ledger; report the first failure of the session.
 #   harness_ledger_append <session_id> <ledger_path> <line>
@@ -72,9 +88,12 @@ harness_ledger_report_once() {
   # this branch deliberately. With nowhere to record "already said", the only
   # two options are to repeat the sentence on every tool call for the rest of
   # the session or to say nothing; nothing is the one that cannot make a bad
-  # situation worse.
+  # situation worse -- and the queue lives in the same temp dir, so it could
+  # not hold the sentence either.
   mkdir "$marker" 2>/dev/null || return 0
-  printf '[loop-index] LOOP DETECTION IS DISABLED for this session: the loop ledger %s could not be written. Tier 1 and tier 2 both read that file, so no repeated-call, fan-out or retry finding can fire until it is writable again -- a quiet run from here is not evidence that nothing looped. Fix the permissions on that directory, or point HARNESS_LOOP_DIR at a writable one. Reported once per session.\n' \
-    "$2" >&2
+  # To the main agent and to the person both: the person can fix the
+  # directory, and the agent must not read a quiet run as a clean one.
+  harness_notice_queue "$1" main person "$(printf '[loop-index] LOOP DETECTION IS DISABLED for this session: the loop ledger %s could not be written. Tier 1 and tier 2 both read that file, so no repeated-call, fan-out or retry finding can fire until it is writable again -- a quiet run from here is not evidence that nothing looped. Fix the permissions on that directory, or point HARNESS_LOOP_DIR at a writable one. Reported once per session.' \
+    "$2")"
   return 0
 }
