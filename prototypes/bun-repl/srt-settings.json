@@ -1,0 +1,12 @@
+{
+  "network": {
+    "allowedDomains": ["github.com", "*.github.com", "api.github.com", "*.githubusercontent.com"],
+    "deniedDomains": []
+  },
+  "filesystem": {
+    "denyRead": ["~/.ssh", "~/.aws", "~/.gnupg", "~/.netrc"],
+    "allowRead": [],
+    "allowWrite": ["."],
+    "denyWrite": [".env", ".env.*", "secrets.json"]
+  }
+}

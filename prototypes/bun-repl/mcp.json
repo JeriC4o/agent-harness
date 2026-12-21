@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "bun-repl": {
+      "command": "prototypes/bun-repl/node_modules/.bin/srt",
+      "args": [
+        "--settings",
+        "prototypes/bun-repl/srt-settings.json",
+        "--",
+        "prototypes/bun-repl/node_modules/.bin/bun",
+        "run",
+        "prototypes/bun-repl/server.ts"
+      ]
+    }
+  }
+}

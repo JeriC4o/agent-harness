@@ -1,0 +1,17 @@
+{
+  "name": "bun-repl-prototype",
+  "private": true,
+  "description": "Prototype for GH-164: a TypeScript REPL tool on Bun, served to Claude Code over MCP. Not shipped.",
+  "type": "module",
+  "scripts": {
+    "server": "bun run server.ts",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@anthropic-ai/sandbox-runtime": "0.0.84",
+    "@modelcontextprotocol/sdk": "1.32.3"
+  },
+  "devDependencies": {
+    "bun": "1.5.0"
+  }
+}

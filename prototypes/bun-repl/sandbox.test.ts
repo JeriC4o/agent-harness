@@ -1,0 +1,75 @@
+// The server run the way mcp.json runs it: under srt. Each test reaches past
+// the REPL's own checks (a host constructor, or a program it launches) and
+// requires the OS sandbox to stop it anyway.
+
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+const here = import.meta.dir;
+let root: string;
+let outside: string;
+let client: Client;
+
+const call = async (code: string) => {
+  const r = await client.callTool({ name: "run", arguments: { code, timeout_ms: 20_000 } });
+  return { isError: Boolean(r.isError), text: (r.content as { text: string }[])[0].text };
+};
+
+beforeAll(async () => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "bun-repl-root-")));
+  outside = realpathSync(mkdtempSync(join(tmpdir(), "bun-repl-outside-")));
+  Bun.spawnSync(["git", "init", "-q", "-b", "task"], { cwd: root });
+  // Positive control: BUN_REPL_CONTROL_NO_SRT=1 starts the server bare, and the
+  // three escape tests must then fail. A run that stays green there proves nothing.
+  const bare = process.env.BUN_REPL_CONTROL_NO_SRT === "1";
+  const server = [join(here, "node_modules/.bin/bun"), "run", join(here, "server.ts")];
+  const transport = new StdioClientTransport({
+    command: bare ? server[0] : join(here, "node_modules/.bin/srt"),
+    args: bare ? server.slice(1) : ["--settings", join(here, "srt-settings.json"), "--", ...server],
+    cwd: root,
+    env: { ...process.env, BUN_REPL_ROOT: root } as Record<string, string>,
+    stderr: "pipe",
+  });
+  client = new Client({ name: "sandbox-test", version: "0" });
+  await client.connect(transport);
+}, 30_000);
+
+afterAll(async () => {
+  await client?.close();
+  rmSync(root, { recursive: true, force: true });
+  rmSync(outside, { recursive: true, force: true });
+});
+
+describe("under srt", () => {
+  test("ordinary work inside the project still runs", async () => {
+    const r = await call("write('inside.txt', 'ok'); (await $`cat inside.txt`.text())");
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain("value:\nok");
+  });
+
+  test("a write outside the project through the host realm is stopped by the OS", async () => {
+    const target = join(outside, "escaped.txt");
+    const r = await call(
+      `const p = log.constructor('return process')(); p.getBuiltinModule('fs').writeFileSync(${JSON.stringify(target)}, 'x')`,
+    );
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/EPERM|not permitted/);
+    expect(existsSync(target)).toBe(false);
+  }, 20_000);
+
+  test("a program the REPL launches cannot write outside either", async () => {
+    const target = join(outside, "touched.txt");
+    const r = await call(`(await $\`touch ${"${"}${JSON.stringify(target)}}\`.nothrow()).exitCode`);
+    expect(r.text).not.toContain("value:\n0");
+    expect(existsSync(target)).toBe(false);
+  }, 20_000);
+
+  test("network outside the allowed hosts is refused", async () => {
+    const r = await call("(await $`curl -sS -m 8 -o /dev/null -w %{http_code} https://example.com`.nothrow()).exitCode");
+    expect(r.text).not.toContain("value:\n0");
+  }, 20_000);
+});
