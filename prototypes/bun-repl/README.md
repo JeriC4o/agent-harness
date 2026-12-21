@@ -49,6 +49,10 @@ BUN_REPL_CONTROL_NO_SRT=1 ./node_modules/.bin/bun test sandbox.test.ts  # contro
 ```
 
 `engine.test.ts` covers the REPL, `$`, the files helpers, the policy and the MCP wiring.
+`cases.test.ts` runs one set of cases over MCP against this server or, with `REPL_SERVER=rust`, against
+[`../rust-repl`](../rust-repl/README.md); where the two are meant to differ (the type check, the host
+constructor) a case states both expectations. TypeScript 7 is a dev dependency here for that server's
+type check.
 `sandbox.test.ts` starts the server the way `mcp.json` does, under `srt`, and checks that a write through
 the host realm, a write by a launched program and a request to a host off the list are all stopped. The
 control run starts the server without `srt`; those three tests failing there is what shows they measure
