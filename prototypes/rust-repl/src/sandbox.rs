@@ -32,7 +32,10 @@ pub fn confine(root: &Path, work: &Path, own_work: bool, tools: &[PathBuf]) -> R
     // they are installed.
     let mut tools: Vec<PathBuf> = tools.iter().filter_map(|p| p.parent().map(Path::to_path_buf)).collect();
     tools.extend(exe.parent().map(Path::to_path_buf));
-    let (program, mut args) = wrapper(root, work, &home()?, &tools)?;
+    let (program, mut args, warnings) = wrapper(root, work, &home()?, &tools)?;
+    for w in warnings {
+        eprintln!("harness-repl: {w}");
+    }
     args.push(exe.into_os_string());
     let err = std::process::Command::new(&program)
         .args(args)
@@ -45,6 +48,44 @@ pub fn confine(root: &Path, work: &Path, own_work: bool, tools: &[PathBuf]) -> R
     Err(format!("could not start under {}: {err}", program.display()))
 }
 
+/// Whether the sandbox can be set up here: builds it once around the server's
+/// start-up probe. Ok carries warnings about a weaker sandbox; Err the
+/// reason it cannot run, with the cure.
+#[cfg(unix)]
+pub fn readiness(root: &Path, work: &Path, tools: &[PathBuf]) -> Result<Vec<String>, String> {
+    let exe = std::env::current_exe().map_err(|e| format!("own path: {e}"))?;
+    let mut tools: Vec<PathBuf> = tools.iter().filter_map(|p| p.parent().map(Path::to_path_buf)).collect();
+    tools.extend(exe.parent().map(Path::to_path_buf));
+    let (_program, _args, warnings) = wrapper(root, work, &home()?, &tools)?;
+    #[cfg(target_os = "macos")]
+    probe(&_program, &_args).map_err(|e| format!("sandbox-exec could not set up the sandbox: {e}"))?;
+    Ok(warnings)
+}
+
+#[cfg(not(unix))]
+pub fn readiness(_root: &Path, _work: &Path, _tools: &[PathBuf]) -> Result<Vec<String>, String> {
+    Err("this build has no OS sandbox for this platform".into())
+}
+
+/// Starts the server inside the sandbox once, with a setting that makes it
+/// exit at once. Err carries what the sandbox program printed.
+#[cfg(unix)]
+fn probe(program: &Path, args: &[std::ffi::OsString]) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| format!("own path: {e}"))?;
+    let out = std::process::Command::new(program)
+        .args(args)
+        .arg(&exe)
+        .env("HARNESS_REPL_PROBE", "1")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("{}: {e}", program.display()))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    Err(if said.is_empty() { format!("{} exited with {}", program.display(), out.status) } else { said })
+}
+
 #[cfg(not(unix))]
 pub fn confine(_root: &Path, _work: &Path, _own_work: bool, _tools: &[PathBuf]) -> Result<(), String> {
     Err("this build has no OS sandbox for this platform".into())
@@ -52,9 +93,11 @@ pub fn confine(_root: &Path, _work: &Path, _own_work: bool, _tools: &[PathBuf]) 
 
 // ---------------------------------------------------------------- macOS
 
+type Wrapper = (PathBuf, Vec<std::ffi::OsString>, Vec<String>);
+
 #[cfg(target_os = "macos")]
-fn wrapper(root: &Path, work: &Path, home: &Path, _tools: &[PathBuf]) -> Result<(PathBuf, Vec<std::ffi::OsString>), String> {
-    Ok((PathBuf::from("/usr/bin/sandbox-exec"), vec!["-p".into(), profile(root, work, home).into()]))
+fn wrapper(root: &Path, work: &Path, home: &Path, _tools: &[PathBuf]) -> Result<Wrapper, String> {
+    Ok((PathBuf::from("/usr/bin/sandbox-exec"), vec!["-p".into(), profile(root, work, home).into()], Vec::new()))
 }
 
 #[cfg(target_os = "macos")]
@@ -108,15 +151,15 @@ pub fn profile(root: &Path, work: &Path, home: &Path) -> String {
 // ---------------------------------------------------------------- Linux
 
 #[cfg(target_os = "linux")]
-fn wrapper(root: &Path, work: &Path, home: &Path, tools: &[PathBuf]) -> Result<(PathBuf, Vec<std::ffi::OsString>), String> {
+fn wrapper(root: &Path, work: &Path, home: &Path, tools: &[PathBuf]) -> Result<Wrapper, String> {
     let bwrap = std::env::var_os("PATH")
         .into_iter()
         .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
         .map(|d| d.join("bwrap"))
         .find(|p| p.is_file())
         .ok_or_else(|| {
-            "bubblewrap (bwrap) is not installed; the REPL needs it to confine the programs it starts. \
-             Install the bubblewrap package, or set REPL_NO_SANDBOX=1 to run without it"
+            "bubblewrap (bwrap) is not installed, and the REPL needs it to confine the programs it starts. \
+             Install the bubblewrap package, for example: sudo apt install bubblewrap"
                 .to_string()
         })?;
     // bubblewrap 0.8.0 and later can stop a program inside from creating a
@@ -125,39 +168,40 @@ fn wrapper(root: &Path, work: &Path, home: &Path, tools: &[PathBuf]) -> Result<(
     // that hole, and says so.
     let help = std::process::Command::new(&bwrap).arg("--help").output().map_err(|e| format!("{}: {e}", bwrap.display()))?;
     let can_disable_userns = String::from_utf8_lossy(&help.stdout).contains("--disable-userns");
+    let mut warnings = Vec::new();
     if !can_disable_userns {
-        eprintln!(
-            "harness-repl: this bubblewrap is older than 0.8.0 and cannot stop programs from creating a nested \
-             user namespace, from which they could undo the sandbox's read-only mounts"
+        warnings.push(
+            "this bubblewrap is older than 0.8.0, so a program the REPL starts can create a nested user namespace \
+             and from there undo the sandbox's read-only mounts, reaching ~/.ssh or the project's .env. \
+             Install bubblewrap 0.8.0 or later"
+                .to_string(),
         );
     }
     let args = bwrap_args(root, work, home, tools, can_disable_userns);
-    probe(&bwrap, &args)?;
-    Ok((bwrap, args))
+    probe(&bwrap, &args).map_err(|said| refusal(&said))?;
+    Ok((bwrap, args, warnings))
 }
 
-/// Starts the server inside the sandbox once, to a flag that makes it exit at
-/// once, so a bubblewrap that cannot build the sandbox is reported with the
-/// cure instead of with bubblewrap's own one-line error.
+/// The reason bubblewrap could not build the sandbox, with the cure when the
+/// cause is known: on Ubuntu 24.04 and later AppArmor lets no unprivileged
+/// program create a user namespace unless a profile allows it.
 #[cfg(target_os = "linux")]
-fn probe(bwrap: &Path, args: &[std::ffi::OsString]) -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| format!("own path: {e}"))?;
-    let out = std::process::Command::new(bwrap)
-        .args(args)
-        .arg(&exe)
-        .env("HARNESS_REPL_PROBE", "1")
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(|e| format!("{}: {e}", bwrap.display()))?;
-    if out.status.success() {
-        return Ok(());
+fn refusal(said: &str) -> String {
+    let restricted = std::fs::read_to_string("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+        .is_ok_and(|v| v.trim() == "1");
+    if !restricted {
+        return format!("bubblewrap could not set up the sandbox: {said}");
     }
-    Err(format!(
-        "bubblewrap could not set up the sandbox: {}. On Ubuntu 24.04 and later AppArmor stops it from creating \
-         a user namespace; allow that for bwrap alone with an AppArmor profile (see the REPL's README), or set \
-         REPL_NO_SANDBOX=1 to run without the sandbox",
-        String::from_utf8_lossy(&out.stderr).trim()
-    ))
+    let script = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("apparmor-bwrap.sh")))
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| "apparmor-bwrap.sh".into());
+    format!(
+        "bubblewrap could not set up the sandbox ({said}), because AppArmor on this machine stops programs from \
+         creating user namespaces. Allow it for bubblewrap alone by running: sudo sh {script} \
+         (it writes the AppArmor profile /etc/apparmor.d/bwrap and loads it)"
+    )
 }
 
 /// The whole filesystem read-only, a private /tmp, the server's and tsc's

@@ -13,6 +13,7 @@
       "command": "${CLAUDE_PLUGIN_ROOT}/prototypes/rust-repl/launch.sh"
     }
   },
+  "hooks": "./prototypes/rust-repl/hooks.json",
   "keywords": [
     "workflow",
     "spec-driven",

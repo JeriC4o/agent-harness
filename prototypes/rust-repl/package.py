@@ -79,6 +79,9 @@ def main() -> None:
         shutil.copy2(src / "LICENSE", dst / "TYPESCRIPT-LICENSE")
         shutil.copy2(src / "NOTICE.txt", dst / "TYPESCRIPT-NOTICE.txt")
         shutil.copy2(REPO / "LICENSE", dst / "LICENSE")
+        if a.platform.startswith("linux-"):
+            # Named in the server's message when AppArmor stops bubblewrap.
+            shutil.copy2(HERE / "apparmor-bwrap.sh", dst / "apparmor-bwrap.sh")
         for exe in ("harness-repl", "tsc"):
             (dst / exe).chmod(0o755)
         with tarfile.open(archive, "w:gz") as t:

@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/prototypes/rust-repl/launch.sh --prepare",
+            "timeout": 90,
+            "statusMessage": "Checking the REPL server..."
+          }
+        ]
+      }
+    ]
+  }
+}

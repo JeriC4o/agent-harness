@@ -2,7 +2,10 @@
 # publishes it as a prerelease. Runs on a tag repl-v<version>, where <version>
 # is Cargo.toml's. Every archive is checked by smoke.py before anything is
 # published: once with the sandbox, and once without it (--control), where the
-# sandbox checks must fail, so they cannot pass by accident.
+# sandbox checks must fail, so they cannot pass by accident. prepare_test.py
+# checks the plugin's loader and session-start script against a local release
+# with planted failures, and, on Linux, on machines where the sandbox cannot
+# run: no bubblewrap, AppArmor stopping it, and a bubblewrap older than 0.8.0.
 name: repl release
 
 on:
@@ -32,6 +35,8 @@ jobs:
         run: python3 prototypes/rust-repl/smoke.py dist/harness-repl-*-darwin-arm64.tar.gz --control
       - name: Check x64 under Rosetta
         run: python3 prototypes/rust-repl/smoke.py dist/harness-repl-*-darwin-x64.tar.gz --arch x86_64
+      - name: Check the loader and the session-start script
+        run: python3 prototypes/rust-repl/prepare_test.py dist/harness-repl-*-darwin-arm64.tar.gz
 
       - uses: actions/upload-artifact@v4
         with:
@@ -62,38 +67,43 @@ jobs:
 
       # Ubuntu 24.04 and later let no program but a trusted one build a user
       # namespace with privileges in it, so bubblewrap fails out of the box.
-      # First: the server must refuse with the cure, not start unconfined.
-      - name: Check the refusal while AppArmor blocks bubblewrap
-        run: |
-          mkdir -p /tmp/refusal
-          tar -xzf dist/harness-repl-*-${{ matrix.platform }}.tar.gz -C /tmp/refusal
-          set +e
-          /tmp/refusal/*/harness-repl < /dev/null 2> refusal.txt
-          rc=$?
-          set -e
-          cat refusal.txt
-          test "$rc" = 2
-          grep -q "AppArmor" refusal.txt
+      # First: the session-start script must name AppArmor and the cure, and
+      # the server must start with no tools, never unconfined.
+      - name: Check the message while AppArmor stops bubblewrap
+        run: python3 prototypes/rust-repl/prepare_test.py dist/harness-repl-*-${{ matrix.platform }}.tar.gz --sandbox apparmor
 
-      # Then the one-time step a user on Ubuntu 24.04 takes: an AppArmor
-      # profile that lets bubblewrap alone build its namespace.
+      # Then the one-time step a user on Ubuntu 24.04 takes, with the script
+      # that message names: an AppArmor profile for bubblewrap alone.
       - name: Allow bubblewrap in AppArmor
-        run: |
-          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
-            'profile bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '  include if exists <local/bwrap>' '}' \
-            | sudo tee /etc/apparmor.d/bwrap
-          sudo apparmor_parser -r /etc/apparmor.d/bwrap
+        run: sudo sh prototypes/rust-repl/apparmor-bwrap.sh
 
       - name: Check on the runner (Ubuntu 24.04, glibc)
         run: python3 prototypes/rust-repl/smoke.py dist/harness-repl-*-${{ matrix.platform }}.tar.gz
       - name: Check on the runner without the sandbox (control)
         run: python3 prototypes/rust-repl/smoke.py dist/harness-repl-*-${{ matrix.platform }}.tar.gz --control
+      - name: Check the loader and the session-start script on the runner
+        run: python3 prototypes/rust-repl/prepare_test.py dist/harness-repl-*-${{ matrix.platform }}.tar.gz
+      # Alpine has no curl here, so the loader downloads with wget.
       - name: Check on Alpine (musl)
         run: >
           docker run --rm --privileged -v "$PWD:/w:ro" alpine:3.21 sh -ec
           'apk add --no-cache python3 git bubblewrap util-linux-misc > /tmp/apk.log;
           mkdir /work; cd /work;
-          python3 /w/prototypes/rust-repl/smoke.py /w/dist/harness-repl-*-${{ matrix.platform }}.tar.gz'
+          python3 /w/prototypes/rust-repl/smoke.py /w/dist/harness-repl-*-${{ matrix.platform }}.tar.gz;
+          python3 /w/prototypes/rust-repl/prepare_test.py /w/dist/harness-repl-*-${{ matrix.platform }}.tar.gz'
+      - name: Check the message on Alpine without bubblewrap
+        run: >
+          docker run --rm --privileged -v "$PWD:/w:ro" alpine:3.21 sh -ec
+          'apk add --no-cache python3 git > /tmp/apk.log;
+          mkdir /work; cd /work;
+          python3 /w/prototypes/rust-repl/prepare_test.py /w/dist/harness-repl-*-${{ matrix.platform }}.tar.gz --sandbox no-bwrap'
+      - name: Check the message on Ubuntu 22.04, whose bubblewrap is older than 0.8.0
+        run: >
+          docker run --rm --privileged -v "$PWD:/w:ro" ubuntu:22.04 sh -ec
+          'apt-get update -qq > /tmp/apt.log;
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 git bubblewrap curl >> /tmp/apt.log;
+          mkdir /work; cd /work;
+          python3 /w/prototypes/rust-repl/prepare_test.py /w/dist/harness-repl-*-${{ matrix.platform }}.tar.gz --sandbox old-bwrap'
 
       - uses: actions/upload-artifact@v4
         with:
