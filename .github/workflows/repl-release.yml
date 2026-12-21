@@ -1,6 +1,8 @@
-# Builds the REPL server (prototypes/rust-repl) for macOS and publishes it as
-# a prerelease. Runs on a tag repl-v<version>, where <version> is Cargo.toml's.
-# Each archive is checked by smoke.py before anything is published.
+# Builds the REPL server (prototypes/rust-repl) for macOS and Linux and
+# publishes it as a prerelease. Runs on a tag repl-v<version>, where <version>
+# is Cargo.toml's. Every archive is checked by smoke.py before anything is
+# published: once with the sandbox, and once without it (--control), where the
+# sandbox checks must fail, so they cannot pass by accident.
 name: repl release
 
 on:
@@ -15,27 +17,80 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-
-      - name: Rust targets
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - name: Pack arm64
         run: python3 prototypes/rust-repl/package.py --target aarch64-apple-darwin --platform darwin-arm64 --out dist
-
       - name: Pack x64
         run: python3 prototypes/rust-repl/package.py --target x86_64-apple-darwin --platform darwin-x64 --out dist
 
       - name: Check arm64
         run: python3 prototypes/rust-repl/smoke.py dist/harness-repl-*-darwin-arm64.tar.gz
-
+      - name: Check arm64 without the sandbox (control)
+        run: python3 prototypes/rust-repl/smoke.py dist/harness-repl-*-darwin-arm64.tar.gz --control
       - name: Check x64 under Rosetta
         run: python3 prototypes/rust-repl/smoke.py dist/harness-repl-*-darwin-x64.tar.gz --arch x86_64
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos
+          path: dist/
+
+  linux:
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, target: x86_64-unknown-linux-musl, platform: linux-x64 }
+          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, platform: linux-arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install musl and bubblewrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools bubblewrap
+
+      - name: Pack
+        env:
+          TARGET_CC: musl-gcc
+        run: python3 prototypes/rust-repl/package.py --target ${{ matrix.target }} --platform ${{ matrix.platform }} --out dist
+
+      - name: Check on the runner (Ubuntu 24.04, glibc)
+        run: python3 prototypes/rust-repl/smoke.py dist/harness-repl-*-${{ matrix.platform }}.tar.gz
+      - name: Check on the runner without the sandbox (control)
+        run: python3 prototypes/rust-repl/smoke.py dist/harness-repl-*-${{ matrix.platform }}.tar.gz --control
+      - name: Check on Alpine (musl)
+        run: >
+          docker run --rm --privileged -v "$PWD:/w:ro" alpine:3.21 sh -ec
+          'apk add --no-cache python3 git bubblewrap > /tmp/apk.log;
+          mkdir /work; cd /work;
+          python3 /w/prototypes/rust-repl/smoke.py /w/dist/harness-repl-*-${{ matrix.platform }}.tar.gz'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.platform }}
+          path: dist/
+
+  publish:
+    needs: [macos, linux]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: dist-*
+          merge-multiple: true
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
           gh release create "$GITHUB_REF_NAME" dist/*
+          --repo "$GITHUB_REPOSITORY"
           --prerelease
-          --title "REPL server $GITHUB_REF_NAME (macOS)"
+          --title "REPL server $GITHUB_REF_NAME (macOS, Linux)"
           --notes "Prototype build of the REPL server with TypeScript 7's tsc (Apache-2.0; its LICENSE and NOTICE are inside each archive). Built from $GITHUB_SHA."

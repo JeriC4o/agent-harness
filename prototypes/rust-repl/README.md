@@ -24,10 +24,13 @@ the time limit — is checked in Rust ([`src/natives.rs`](src/natives.rs), [`src
 in it can switch a rule off.
 
 The OS sandbox is still needed: QuickJS confines the script, not the programs `$` starts. The server applies
-it to itself, so nothing has to be installed beside it: on macOS it re-runs itself under `sandbox-exec` with
-a Seatbelt profile ([`src/sandbox.rs`](src/sandbox.rs)), and every program it starts inherits the profile.
+it to itself ([`src/sandbox.rs`](src/sandbox.rs)): it re-runs itself inside the sandbox, and every program it
+starts inherits it. On macOS that is `sandbox-exec` with a Seatbelt profile, which every Mac has. On Linux it
+is bubblewrap (`bwrap`), which must be installed; without it the server refuses to start and says why. The
+whole filesystem is read-only there, `/tmp` is private, and the server's and `tsc`'s folders stay visible.
 Writes go only into the project and the server's own work folder; `.env`, `.env.*` and `secrets.json` in
-the project cannot be written; `~/.ssh`, `~/.aws`, `~/.gnupg` and `~/.netrc` cannot be read.
+the project cannot be written (on Linux, only those present when the server starts); `~/.ssh`, `~/.aws`,
+`~/.gnupg` and `~/.netrc` cannot be read.
 **Network is not limited yet**: a list of allowed hosts needs a local proxy, which is a later step, and a
 sandbox test states the gap so it turns red when the proxy lands. `REPL_NO_SANDBOX=1` starts the server
 without the sandbox, for the control run only.
@@ -36,12 +39,16 @@ without the sandbox, for the control run only.
 
 - [`package.py`](package.py) builds the server for one platform and packs it with TypeScript 7's `tsc` and
   its `lib.*.d.ts` files, whose tarball it checks against the npm registry's sha512 pinned in
-  [`tsc.lock.json`](tsc.lock.json). Out comes `harness-repl-<version>-<platform>.tar.gz` (12.7 MB for
-  macOS arm64, 34 MB unpacked) and a `.sha256` file. TypeScript's `LICENSE` and `NOTICE.txt` go inside.
+  [`tsc.lock.json`](tsc.lock.json). Out comes `harness-repl-<version>-<platform>.tar.gz` (about 13 MB,
+  34 MB unpacked) and a `.sha256` file. TypeScript's `LICENSE` and `NOTICE.txt` go inside. Linux builds
+  are static (musl), as Linux `tsc` is, so one archive runs on glibc and musl systems alike.
 - [`smoke.py`](smoke.py) starts a packed server and checks it over MCP: it answers, a typed call runs, a
-  type error stops a call, the sandbox refuses a write outside the project, a launched program runs.
-- [`../../.github/workflows/repl-release.yml`](../../.github/workflows/repl-release.yml) runs both for
-  macOS arm64 and x64 on a tag `repl-v<version>` and publishes the archives as a prerelease.
+  type error stops a call, a launched program runs; and the sandbox refuses a write outside the project, a
+  read of a key in `~/.ssh` and a write to the project's `.env`. `--control` runs it without the sandbox,
+  where those three must fail, so they cannot pass by accident.
+- [`../../.github/workflows/repl-release.yml`](../../.github/workflows/repl-release.yml) runs both on a tag
+  `repl-v<version>` for macOS arm64 and x64 (x64 checked under Rosetta) and Linux x64 and arm64 (checked on
+  Ubuntu 24.04 and on Alpine), then publishes the four archives as a prerelease.
 - [`launch.sh`](launch.sh) is what the plugin starts (`mcpServers` in `.claude-plugin/plugin.json`). On
   first use it downloads the build [`release.pin`](release.pin) names, refuses it unless its SHA-256 is
   the pinned one, and unpacks it into `${CLAUDE_PLUGIN_DATA}/repl/`, which survives plugin updates. Later
@@ -82,6 +89,7 @@ not the engine.
 - The type check costs about 19 ms per call on macOS (Apple silicon): `tsc` starts fresh each time.
   TypeScript 7.1's programmatic API could keep it warm; not tried.
 - `sleep` blocks the engine; there are no timers and no concurrent promises across programs.
-- Only macOS was measured, and only arm64 locally; the x64 build is made and checked under Rosetta in CI.
+- Measured locally on macOS arm64, and in containers on Alpine and Ubuntu 24.04 (arm64); the other
+  platforms are built and checked in CI only.
   The `tsc` binary and its `lib.*.d.ts` files come from the `@typescript/typescript-<os>-<arch>` npm
   package (Apache-2.0); shipping them means carrying its `LICENSE` and `NOTICE.txt` unchanged.

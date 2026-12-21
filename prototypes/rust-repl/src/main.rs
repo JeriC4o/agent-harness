@@ -86,7 +86,8 @@ fn main() {
     let work = std::fs::canonicalize(&work).unwrap_or(work);
     if std::env::var("REPL_NO_SANDBOX").as_deref() != Ok("1") {
         // Returns only when already inside the sandbox.
-        if let Err(e) = sandbox::confine(&root, &work, own_work) {
+        let tsc = std::fs::canonicalize(&tsc).unwrap_or_else(|_| tsc.clone());
+        if let Err(e) = sandbox::confine(&root, &work, own_work, &[tsc]) {
             fail(e);
         }
     }

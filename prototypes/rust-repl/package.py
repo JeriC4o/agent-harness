@@ -50,7 +50,8 @@ def main() -> None:
     build = subprocess.run(["cargo", "build", "--release", "--locked", "--target", a.target], cwd=HERE)
     if build.returncode != 0:
         fail(f"cargo build exited {build.returncode}")
-    binary = HERE / "target" / a.target / "release" / "harness-repl"
+    target_dir = pathlib.Path(os.environ.get("CARGO_TARGET_DIR", HERE / "target"))
+    binary = target_dir / a.target / "release" / "harness-repl"
 
     with urllib.request.urlopen(pin["tarball"], timeout=120) as r:
         data = r.read()
