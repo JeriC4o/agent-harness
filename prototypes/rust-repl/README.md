@@ -23,20 +23,44 @@ the time limit — is checked in Rust ([`src/natives.rs`](src/natives.rs), [`src
 [`src/prelude.js`](src/prelude.js) only parses templates and shapes results, so nothing a script changes
 in it can switch a rule off.
 
-The OS sandbox is still needed: QuickJS confines the script, not the programs `$` starts. `mcp.json` runs
-the server under `srt` with the Bun prototype's settings.
+The OS sandbox is still needed: QuickJS confines the script, not the programs `$` starts. The server applies
+it to itself, so nothing has to be installed beside it: on macOS it re-runs itself under `sandbox-exec` with
+a Seatbelt profile ([`src/sandbox.rs`](src/sandbox.rs)), and every program it starts inherits the profile.
+Writes go only into the project and the server's own work folder; `.env`, `.env.*` and `secrets.json` in
+the project cannot be written; `~/.ssh`, `~/.aws`, `~/.gnupg` and `~/.netrc` cannot be read.
+**Network is not limited yet**: a list of allowed hosts needs a local proxy, which is a later step, and a
+sandbox test states the gap so it turns red when the proxy lands. `REPL_NO_SANDBOX=1` starts the server
+without the sandbox, for the control run only.
+
+## Delivery
+
+- [`package.py`](package.py) builds the server for one platform and packs it with TypeScript 7's `tsc` and
+  its `lib.*.d.ts` files, whose tarball it checks against the npm registry's sha512 pinned in
+  [`tsc.lock.json`](tsc.lock.json). Out comes `harness-repl-<version>-<platform>.tar.gz` (12.7 MB for
+  macOS arm64, 34 MB unpacked) and a `.sha256` file. TypeScript's `LICENSE` and `NOTICE.txt` go inside.
+- [`smoke.py`](smoke.py) starts a packed server and checks it over MCP: it answers, a typed call runs, a
+  type error stops a call, the sandbox refuses a write outside the project, a launched program runs.
+- [`../../.github/workflows/repl-release.yml`](../../.github/workflows/repl-release.yml) runs both for
+  macOS arm64 and x64 on a tag `repl-v<version>` and publishes the archives as a prerelease.
+- [`launch.sh`](launch.sh) is what the plugin starts (`mcpServers` in `.claude-plugin/plugin.json`). On
+  first use it downloads the build [`release.pin`](release.pin) names, refuses it unless its SHA-256 is
+  the pinned one, and unpacks it into `${CLAUDE_PLUGIN_DATA}/repl/`, which survives plugin updates. Later
+  starts only exec it. `REPL_RELEASE_BASE` points it at another folder or URL, for a test.
+
+Claude Code skips a plugin's server for 15 minutes after it fails to start, so a failed first download
+costs a quarter of an hour; a download ahead of time, at session start, is the obvious next step.
 
 ## Build and try
 
 ```sh
 cd prototypes/rust-repl && cargo build --release && cd ../..
-cd prototypes/bun-repl && npm install && cd ../..     # srt, and TypeScript 7's tsc binary
+cd prototypes/bun-repl && npm install && cd ../..     # TypeScript 7's tsc binary, and the tests
 claude --mcp-config prototypes/rust-repl/mcp.json
 ```
 
-Environment: `REPL_ROOT` (default: the current directory), `REPL_TSC` (the `tsc` binary; default: `tsc`
-beside the server), `REPL_WORK_DIR` (where the type check keeps its files; must be writable under the
-sandbox, so `mcp.json` puts it in `.git/harness-repl`).
+Environment: `REPL_ROOT` (default: `CLAUDE_PROJECT_DIR`, which Claude Code gives a plugin's server, else
+the current directory), `REPL_TSC` (the `tsc` binary; default: `tsc` beside the server), `REPL_WORK_DIR`
+(where the type check keeps its files; default: a folder in the temp directory, removed on exit).
 
 ## Tests
 
@@ -46,19 +70,18 @@ The cases live in the Bun prototype's folder and run over MCP against either ser
 cd prototypes/bun-repl
 REPL_SERVER=rust ./node_modules/.bin/bun test cases.test.ts
 REPL_SERVER=rust ./node_modules/.bin/bun test sandbox.test.ts
-REPL_SERVER=rust BUN_REPL_CONTROL_NO_SRT=1 ./node_modules/.bin/bun test sandbox.test.ts  # two tests must FAIL
+REPL_SERVER=rust BUN_REPL_CONTROL_NO_SRT=1 ./node_modules/.bin/bun test sandbox.test.ts  # one test must FAIL
 ```
 
-Without `srt`, the write through a host constructor stays stopped (there is no host to reach); the write
-by a launched program and the request to a host off the list get through. That is what shows the sandbox
-tests measure the sandbox and not the engine.
+Without its sandbox, the write through a host constructor stays stopped (there is no host to reach), and
+the write by a launched program gets through. That is what shows the sandbox test measures the sandbox and
+not the engine.
 
 ## Known limits
 
 - The type check costs about 19 ms per call on macOS (Apple silicon): `tsc` starts fresh each time.
   TypeScript 7.1's programmatic API could keep it warm; not tried.
-- The type check's folder is not removed when the server exits.
 - `sleep` blocks the engine; there are no timers and no concurrent promises across programs.
-- Only macOS was measured. The `tsc` binary and its `lib.*.d.ts` files come from the
-  `@typescript/typescript-<os>-<arch>` npm package (Apache-2.0); shipping them means carrying its `LICENSE`
-  and `NOTICE.txt` unchanged.
+- Only macOS was measured, and only arm64 locally; the x64 build is made and checked under Rosetta in CI.
+  The `tsc` binary and its `lib.*.d.ts` files come from the `@typescript/typescript-<os>-<arch>` npm
+  package (Apache-2.0); shipping them means carrying its `LICENSE` and `NOTICE.txt` unchanged.

@@ -5,6 +5,7 @@ mod engine;
 mod natives;
 mod policy;
 mod prepare;
+mod sandbox;
 
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
@@ -25,6 +26,8 @@ In scope (nothing else is):
   .stdin(text), .cwd(dir).
 - run([\"prog\", \"arg\"]) - the same with an argv array.
 - read(path), write(path, text), edit(path, oldText, newText) - edit replaces exactly one occurrence or throws.
+  These and exists, glob, files, grep return their result directly: no await, no .catch; use try/catch.
+  Only $, run and sleep return promises.
 - exists(path), glob(pattern), files() (what git shows), grep(regex, {glob}) -> [{file, line, text}].
 - cd(dir), pwd(), env(name), sleep(ms), log(...) (console.log works too).
 
@@ -52,27 +55,44 @@ fn text_result(text: String, is_error: bool) -> Value {
 }
 
 fn main() {
+    let fail = |m: String| -> ! {
+        eprintln!("harness-repl: {m}");
+        std::process::exit(2);
+    };
+    // Claude Code tells a plugin's server the project through
+    // CLAUDE_PROJECT_DIR; the working directory is not documented.
     let root = std::env::var("REPL_ROOT")
+        .or_else(|_| std::env::var("CLAUDE_PROJECT_DIR"))
         .or_else(|_| std::env::var("BUN_REPL_ROOT"))
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::current_dir().expect("cwd"));
-    let root = std::fs::canonicalize(&root).unwrap_or(root);
+    let root = std::fs::canonicalize(&root).unwrap_or_else(|e| fail(format!("project folder {}: {e}", root.display())));
     let tsc = std::env::var("REPL_TSC").map(PathBuf::from).unwrap_or_else(|_| {
         std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("tsc"))).unwrap_or_else(|| PathBuf::from("tsc"))
     });
+    // A folder the server makes for itself is removed when it exits; the
+    // sandboxed copy learns that through HARNESS_REPL_OWN_WORK.
+    let own_work = std::env::var("REPL_WORK_DIR").is_err() || std::env::var("HARNESS_REPL_OWN_WORK").as_deref() == Ok("1");
     let work = std::env::var("REPL_WORK_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(format!("/tmp/claude/harness-repl-{}", std::process::id())));
+        .unwrap_or_else(|_| std::env::temp_dir().join(format!("harness-repl-{}", std::process::id())));
 
     // Relative paths in an MCP config are read against the server's cwd.
     let cwd = std::env::current_dir().expect("cwd");
     let (tsc, work) = (cwd.join(tsc), cwd.join(work));
-    let mut repl = match Repl::new(root, tsc, work) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("harness-repl: {e}");
-            std::process::exit(2);
+    if let Err(e) = std::fs::create_dir_all(&work) {
+        fail(format!("work folder {}: {e}", work.display()));
+    }
+    let work = std::fs::canonicalize(&work).unwrap_or(work);
+    if std::env::var("REPL_NO_SANDBOX").as_deref() != Ok("1") {
+        // Returns only when already inside the sandbox.
+        if let Err(e) = sandbox::confine(&root, &work, own_work) {
+            fail(e);
         }
+    }
+    let mut repl = match Repl::new(root, tsc, work.clone()) {
+        Ok(r) => r,
+        Err(e) => fail(e),
     };
 
     let stdin = std::io::stdin();
@@ -119,5 +139,8 @@ fn main() {
         };
         let _ = writeln!(stdout, "{resp}");
         let _ = stdout.flush();
+    }
+    if own_work {
+        let _ = std::fs::remove_dir_all(&work);
     }
 }

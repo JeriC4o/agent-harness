@@ -8,6 +8,11 @@
   },
   "repository": "https://github.com/JeriC4o/agent-harness",
   "license": "Apache-2.0",
+  "mcpServers": {
+    "repl": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/prototypes/rust-repl/launch.sh"
+    }
+  },
   "keywords": [
     "workflow",
     "spec-driven",

@@ -1,0 +1,41 @@
+# Builds the REPL server (prototypes/rust-repl) for macOS and publishes it as
+# a prerelease. Runs on a tag repl-v<version>, where <version> is Cargo.toml's.
+# Each archive is checked by smoke.py before anything is published.
+name: repl release
+
+on:
+  push:
+    tags: ["repl-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust targets
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Pack arm64
+        run: python3 prototypes/rust-repl/package.py --target aarch64-apple-darwin --platform darwin-arm64 --out dist
+
+      - name: Pack x64
+        run: python3 prototypes/rust-repl/package.py --target x86_64-apple-darwin --platform darwin-x64 --out dist
+
+      - name: Check arm64
+        run: python3 prototypes/rust-repl/smoke.py dist/harness-repl-*-darwin-arm64.tar.gz
+
+      - name: Check x64 under Rosetta
+        run: python3 prototypes/rust-repl/smoke.py dist/harness-repl-*-darwin-x64.tar.gz --arch x86_64
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" dist/*
+          --prerelease
+          --title "REPL server $GITHUB_REF_NAME (macOS)"
+          --notes "Prototype build of the REPL server with TypeScript 7's tsc (Apache-2.0; its LICENSE and NOTICE are inside each archive). Built from $GITHUB_SHA."

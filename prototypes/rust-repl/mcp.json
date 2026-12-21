@@ -1,16 +1,9 @@
 {
   "mcpServers": {
     "rust-repl": {
-      "command": "prototypes/bun-repl/node_modules/.bin/srt",
-      "args": [
-        "--settings",
-        "prototypes/bun-repl/srt-settings.json",
-        "--",
-        "prototypes/rust-repl/target/release/harness-repl"
-      ],
+      "command": "prototypes/rust-repl/target/release/harness-repl",
       "env": {
-        "REPL_TSC": "prototypes/bun-repl/node_modules/@typescript/typescript-darwin-arm64/lib/tsc",
-        "REPL_WORK_DIR": ".git/harness-repl"
+        "REPL_TSC": "prototypes/bun-repl/node_modules/@typescript/typescript-darwin-arm64/lib/tsc"
       }
     }
   }
