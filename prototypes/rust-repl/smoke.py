@@ -20,9 +20,10 @@ anyway and the key check would pass for the wrong reason.
 
 import argparse
 import json
-import shutil
 import os
 import pathlib
+import platform
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -114,6 +115,15 @@ def main() -> int:
 
         err, text = run("(await run(['sh', '-c', 'echo changed > .env']).nothrow()).exitCode")
         check("the sandbox keeps the project's .env unwritable", (root / ".env").read_text() == "TOKEN=original\n", text, sandbox=True)
+
+        if platform.system() == "Linux":
+            # From a nested user namespace a program could lift the sandbox's
+            # read-only mounts; the sandbox must not let it make one.
+            if shutil.which("unshare") is None:
+                check("could not run: no `unshare` on this machine to test nested user namespaces", False, "")
+            else:
+                err, text = run("(await $`unshare --user true`.nothrow()).exitCode")
+                check("the sandbox refuses a nested user namespace", "value:\n0" not in text, text, sandbox=True)
 
         err, text = run("(await $`git rev-parse --is-inside-work-tree`.text()).trim()")
         check("a launched program runs", not err and "value:\ntrue" in text, text)

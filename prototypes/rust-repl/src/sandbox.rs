@@ -119,19 +119,60 @@ fn wrapper(root: &Path, work: &Path, home: &Path, tools: &[PathBuf]) -> Result<(
              Install the bubblewrap package, or set REPL_NO_SANDBOX=1 to run without it"
                 .to_string()
         })?;
-    Ok((bwrap, bwrap_args(root, work, home, tools)))
+    // bubblewrap 0.8.0 and later can stop a program inside from creating a
+    // nested user namespace, from which it could lift the read-only mounts
+    // and reach ~/.ssh or .env again. An older bwrap still confines, with
+    // that hole, and says so.
+    let help = std::process::Command::new(&bwrap).arg("--help").output().map_err(|e| format!("{}: {e}", bwrap.display()))?;
+    let can_disable_userns = String::from_utf8_lossy(&help.stdout).contains("--disable-userns");
+    if !can_disable_userns {
+        eprintln!(
+            "harness-repl: this bubblewrap is older than 0.8.0 and cannot stop programs from creating a nested \
+             user namespace, from which they could undo the sandbox's read-only mounts"
+        );
+    }
+    let args = bwrap_args(root, work, home, tools, can_disable_userns);
+    probe(&bwrap, &args)?;
+    Ok((bwrap, args))
+}
+
+/// Starts the server inside the sandbox once, to a flag that makes it exit at
+/// once, so a bubblewrap that cannot build the sandbox is reported with the
+/// cure instead of with bubblewrap's own one-line error.
+#[cfg(target_os = "linux")]
+fn probe(bwrap: &Path, args: &[std::ffi::OsString]) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| format!("own path: {e}"))?;
+    let out = std::process::Command::new(bwrap)
+        .args(args)
+        .arg(&exe)
+        .env("HARNESS_REPL_PROBE", "1")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("{}: {e}", bwrap.display()))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    Err(format!(
+        "bubblewrap could not set up the sandbox: {}. On Ubuntu 24.04 and later AppArmor stops it from creating \
+         a user namespace; allow that for bwrap alone with an AppArmor profile (see the REPL's README), or set \
+         REPL_NO_SANDBOX=1 to run without the sandbox",
+        String::from_utf8_lossy(&out.stderr).trim()
+    ))
 }
 
 /// The whole filesystem read-only, a private /tmp, the server's and tsc's
 /// folders read-only again on top of it, and the project and the work folder
 /// writable. Later mounts cover earlier ones.
 #[cfg(target_os = "linux")]
-pub fn bwrap_args(root: &Path, work: &Path, home: &Path, tools: &[PathBuf]) -> Vec<std::ffi::OsString> {
+pub fn bwrap_args(root: &Path, work: &Path, home: &Path, tools: &[PathBuf], disable_userns: bool) -> Vec<std::ffi::OsString> {
     let mut a: Vec<std::ffi::OsString> = Vec::new();
     let mut push = |items: &[&std::ffi::OsStr]| a.extend(items.iter().map(|s| s.to_os_string()));
     let s = |x: &str| std::ffi::OsString::from(x);
-    for flag in ["--die-with-parent", "--new-session", "--unshare-all", "--share-net"] {
+    for flag in ["--die-with-parent", "--new-session", "--unshare-all", "--unshare-user", "--share-net"] {
         push(&[&s(flag)]);
+    }
+    if disable_userns {
+        push(&[&s("--disable-userns")]);
     }
     push(&[&s("--ro-bind"), &s("/"), &s("/")]);
     push(&[&s("--dev"), &s("/dev")]);

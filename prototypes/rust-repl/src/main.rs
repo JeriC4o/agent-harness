@@ -55,6 +55,10 @@ fn text_result(text: String, is_error: bool) -> Value {
 }
 
 fn main() {
+    // The sandbox's start-up probe: reaching this line inside it is the answer.
+    if std::env::var("HARNESS_REPL_PROBE").as_deref() == Ok("1") {
+        return;
+    }
     let fail = |m: String| -> ! {
         eprintln!("harness-repl: {m}");
         std::process::exit(2);

@@ -30,7 +30,20 @@ is bubblewrap (`bwrap`), which must be installed; without it the server refuses 
 whole filesystem is read-only there, `/tmp` is private, and the server's and `tsc`'s folders stay visible.
 Writes go only into the project and the server's own work folder; `.env`, `.env.*` and `secrets.json` in
 the project cannot be written (on Linux, only those present when the server starts); `~/.ssh`, `~/.aws`,
-`~/.gnupg` and `~/.netrc` cannot be read.
+`~/.gnupg` and `~/.netrc` cannot be read. On Linux a program inside cannot create a nested user namespace
+(`--disable-userns`, bubblewrap 0.8.0 and later), from which it could lift those read-only mounts; with an
+older bubblewrap the server says so at start and runs with that hole.
+
+**Ubuntu 24.04 and later** let only trusted programs build a user namespace with privileges in it, so
+bubblewrap fails there out of the box, and the server refuses to start and says why. The one-time cure,
+the same one Claude Code's own sandbox needs on these systems, is an AppArmor profile for bubblewrap alone:
+
+```sh
+printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
+  'profile bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '  include if exists <local/bwrap>' '}' \
+  | sudo tee /etc/apparmor.d/bwrap
+sudo apparmor_parser -r /etc/apparmor.d/bwrap
+```
 **Network is not limited yet**: a list of allowed hosts needs a local proxy, which is a later step, and a
 sandbox test states the gap so it turns red when the proxy lands. `REPL_NO_SANDBOX=1` starts the server
 without the sandbox, for the control run only.
@@ -44,11 +57,13 @@ without the sandbox, for the control run only.
   are static (musl), as Linux `tsc` is, so one archive runs on glibc and musl systems alike.
 - [`smoke.py`](smoke.py) starts a packed server and checks it over MCP: it answers, a typed call runs, a
   type error stops a call, a launched program runs; and the sandbox refuses a write outside the project, a
-  read of a key in `~/.ssh` and a write to the project's `.env`. `--control` runs it without the sandbox,
-  where those three must fail, so they cannot pass by accident.
+  read of a key in `~/.ssh`, a write to the project's `.env` and, on Linux, a nested user namespace.
+  `--control` runs it without the sandbox, where those must fail, so they cannot pass by accident.
 - [`../../.github/workflows/repl-release.yml`](../../.github/workflows/repl-release.yml) runs both on a tag
-  `repl-v<version>` for macOS arm64 and x64 (x64 checked under Rosetta) and Linux x64 and arm64 (checked on
-  Ubuntu 24.04 and on Alpine), then publishes the four archives as a prerelease.
+  `repl-v<version>` for macOS arm64 and x64 (x64 checked under Rosetta) and Linux x64 and arm64, then
+  publishes the four archives as a prerelease. On the Ubuntu 24.04 runners it first checks that the server
+  refuses while AppArmor blocks bubblewrap, then adds the profile above and runs the checks; it runs them on
+  Alpine as well.
 - [`launch.sh`](launch.sh) is what the plugin starts (`mcpServers` in `.claude-plugin/plugin.json`). On
   first use it downloads the build [`release.pin`](release.pin) names, refuses it unless its SHA-256 is
   the pinned one, and unpacks it into `${CLAUDE_PLUGIN_DATA}/repl/`, which survives plugin updates. Later

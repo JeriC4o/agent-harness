@@ -60,6 +60,30 @@ jobs:
           TARGET_CC: musl-gcc
         run: python3 prototypes/rust-repl/package.py --target ${{ matrix.target }} --platform ${{ matrix.platform }} --out dist
 
+      # Ubuntu 24.04 and later let no program but a trusted one build a user
+      # namespace with privileges in it, so bubblewrap fails out of the box.
+      # First: the server must refuse with the cure, not start unconfined.
+      - name: Check the refusal while AppArmor blocks bubblewrap
+        run: |
+          mkdir -p /tmp/refusal
+          tar -xzf dist/harness-repl-*-${{ matrix.platform }}.tar.gz -C /tmp/refusal
+          set +e
+          /tmp/refusal/*/harness-repl < /dev/null 2> refusal.txt
+          rc=$?
+          set -e
+          cat refusal.txt
+          test "$rc" = 2
+          grep -q "AppArmor" refusal.txt
+
+      # Then the one-time step a user on Ubuntu 24.04 takes: an AppArmor
+      # profile that lets bubblewrap alone build its namespace.
+      - name: Allow bubblewrap in AppArmor
+        run: |
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
+            'profile bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '  include if exists <local/bwrap>' '}' \
+            | sudo tee /etc/apparmor.d/bwrap
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap
+
       - name: Check on the runner (Ubuntu 24.04, glibc)
         run: python3 prototypes/rust-repl/smoke.py dist/harness-repl-*-${{ matrix.platform }}.tar.gz
       - name: Check on the runner without the sandbox (control)
@@ -67,7 +91,7 @@ jobs:
       - name: Check on Alpine (musl)
         run: >
           docker run --rm --privileged -v "$PWD:/w:ro" alpine:3.21 sh -ec
-          'apk add --no-cache python3 git bubblewrap > /tmp/apk.log;
+          'apk add --no-cache python3 git bubblewrap util-linux-misc > /tmp/apk.log;
           mkdir /work; cd /work;
           python3 /w/prototypes/rust-repl/smoke.py /w/dist/harness-repl-*-${{ matrix.platform }}.tar.gz'
 
