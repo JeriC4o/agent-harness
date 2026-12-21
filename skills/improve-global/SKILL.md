@@ -1,11 +1,15 @@
 ---
 name: improve-global
-description: "Sweep promotion candidates across every registered project, find lessons that recur in two or more of them, and propose changes to the shared harness method files. Reads only sanitized candidates — never a project's raw learning log."
+description: "SWITCHED OFF: says so and stops. When on: sweep promotion candidates across every registered project, find lessons that recur in two or more of them, and propose changes to the shared harness method files. Reads only sanitized candidates — never a project's raw learning log."
 model: opus
 disable-model-invocation: true
 argument-hint: "[optional focus area]"
 allowed-tools: Read, Edit, Write, Glob, Grep, Bash(scripts/collect-candidates.sh:*), Bash(scripts/check-candidate.sh:*), Bash(git branch:*), Bash(git status:*), Bash(git checkout:*), Bash(jq:*)
 ---
+
+> **STOP — switched off.** The Learning Log is switched off in every project ([`${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md` § Learning Log](${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md#learning-log)). Do not collect
+> candidates and do not edit a method file from one. Tell the user in one sentence that the sweep is switched
+> off, and end here. Everything below binds only once that AXIOM is removed.
 
 Cross-project half of the learning loop. `/harness:improve` escalates within one project; this command
 looks across all of them and asks a different question: **is this a defect in the method itself?**

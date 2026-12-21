@@ -300,6 +300,9 @@ the profile page, and the two have already fallen out of step once.
 
 ## Project-specific conventions
 
+- **The Learning Log is switched off here as in every project**
+  ([`docs/agents-method.md` § Learning Log](docs/agents-method.md#learning-log)). A defect found in an
+  instruction file goes into an issue with its reasoning and is fixed by a direct edit.
 - **Two surfaces, two audiences.** A file under `docs/`, `skills/`, `agents/`, `rules/` is **method** —
   it must hold in every project, so it may not name a language, a build tool, a domain entity, or a
   ticket prefix; check `5c` enforces the first two. A file under `ai-docs/` or `templates/project/` is

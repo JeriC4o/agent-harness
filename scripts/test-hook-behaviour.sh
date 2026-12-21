@@ -1477,6 +1477,56 @@ dc_silent "an unfilled template placeholder is not a declaration" \
 dc_silent "a command that is not a content search is silent whatever it names" \
   "$PROJ" "cat svc.deployed.conf"
 
+printf '\n== the Learning Log is switched off: an added entry is named on both surfaces, anything else is silent ==\n'
+off_ctx(){ # <path under the project> <old_string> <new_string>
+  RUN_ENV="CLAUDE_PLUGIN_ROOT=\"$ROOT\" CLAUDE_PROJECT_DIR=\"$PROJ\""
+  run_hook PreToolUse 'Edit|Write' 1 "$(jq -nc --arg p "$PROJ/$1" --arg o "$2" --arg n "$3" \
+    '{tool_input:{file_path:$p, old_string:$o, new_string:$n}}')"
+  ctx_of_out
+}
+for f in ai-docs/learnings.md ai-docs/learnings/someone-branch.md; do
+  got=$(off_ctx "$f" 'tail' 'tail
+### 2026-01-01 — process — x')
+  case "$got" in
+    '[archive-protection-reminder]'*'switched off'*'docs/agents-method.md'*) ok "an entry added to $f is told the log is switched off" ;;
+    *) bad "an entry added to $f is told the log is switched off (got [$got])" ;;
+  esac
+  case "$got" in
+    *'belong in'*) bad "and is not pointed at a place to write it" ;;
+    *) ok "and is not pointed at a place to write it" ;;
+  esac
+  check "an edit to $f that adds no entry is silent" "$(off_ctx "$f" '**Escalated?** no' '**Escalated?** hook')" ""
+done
+check "a heading added to a page outside the log is silent" "$(off_ctx docs/other.md 'a' '### a')" ""
+check "a heading added to the directory's contract page is silent" "$(off_ctx ai-docs/learnings/README.md 'a' '### a')" ""
+
+says_off(){ # <name> <text>
+  case "$2" in *'switched off'*) ok "$1" ;; *) bad "$1 (got [$2])" ;; esac
+}
+RUN_ENV="CLAUDE_PLUGIN_ROOT=\"$ROOT\" CLAUDE_PROJECT_DIR=\"$PROJ\""
+run_hook PreToolUse 'Edit|Write' 1 "$(jq -nc --arg p "$PROJ/ai-docs/learnings/new-branch.md" \
+  '{tool_input:{file_path:$p, content:"### 2026-01-01 — process — x\n"}}')"
+says_off "a write creating a branch's entry file is told the log is switched off" "$(ctx_of_out)"
+MID="$PROJ/ai-docs/learnings/mid-file.md"
+printf '### one\nbody\n\n### two\nbody\n' > "$MID"
+git -C "$PROJ" add ai-docs/learnings/mid-file.md
+git -C "$PROJ" -c user.email=t@t -c user.name=t commit -q -m seed-mid
+printf '### one\nbody\n\n### inserted\nbody\n\n### two\nbody\n' > "$MID"
+run_hook PostToolUse 'Write|Edit' 0 "$(jq -nc --arg p "$MID" '{tool_input:{file_path:$p}}')"
+got=$(ctx_of_out)
+case "$got" in
+  *[Aa]nchor*) bad "an entry added mid-file is told the log is switched off, not how to place it (got [$got])" ;;
+  '[learnings-append-check]'*'switched off'*) ok "an entry added mid-file is told the log is switched off, not how to place it" ;;
+  *) bad "an entry added mid-file is told the log is switched off, not how to place it (got [$got])" ;;
+esac
+run_hook PreToolUse Bash 1 "$(payload_for commit_dirty_learnings)"
+says_off "a commit with a change under the log is told it is switched off" "$(ctx_of_out)"
+if git -C "$PROJ" diff --quiet -- ai-docs/learnings.md; then
+  bad "and the change is left unstaged, so no entry rides into the commit"
+else
+  ok "and the change is left unstaged, so no entry rides into the commit"
+fi
+
 printf '\n%s passed, %s failed, %s could not run\n' "$PASS" "$FAIL" "$CANNOT"
 [ "$FAIL" -eq 0 ] || exit 1
 [ "$CANNOT" -eq 0 ] || exit 2

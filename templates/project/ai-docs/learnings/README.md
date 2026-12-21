@@ -1,5 +1,9 @@
 # Learning Log — per-branch entry files
 
+> **Switched off.** No entry is written here and nothing is folded; the existing files stay as they are.
+> `${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md` § Learning Log says what to do instead. The contract below
+> binds only once the log is switched back on.
+
 New Learning Log entries are authored here, one file per user per branch. `ai-docs/learnings.md` is
 the **archive**: it holds the existing history and is the destination of the periodic fold below. It
 is not an index — there is no index file.

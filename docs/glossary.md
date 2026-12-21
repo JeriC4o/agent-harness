@@ -131,7 +131,7 @@ next blank line.
 
 | Canonical name | Other names | What it is | What it does | Defined at |
 |---|---|---|---|---|
-| Learning Log | "corrections log", "corrections-log", "instruction-violation log", "learning record" | The record of each instruction an agent broke, and the rule drawn from it. | Entries are only ever added, and recurring ones are turned into rules. | `docs/agents-method.md` § Learning Log |
+| Learning Log | "corrections log", "corrections-log", "instruction-violation log", "learning record" | The record of each instruction an agent broke, and the rule drawn from it. | It is switched off in every project: nothing is added, no rule comes from it, old entries stay. | `docs/agents-method.md` § Learning Log |
 | Learning Log archive | "learnings archive" | The file of older entries, into which merged branches' entry files are moved. | With the entry files not yet moved, it makes up the one history the audits read. | `docs/templates/learnings-entry-format.md` § Target file |
 | Learning Log fold | — | Moving merged branches' entry files into the archive unchanged, then deleting them. | It runs first in the workflow that turns recorded mistakes into rules. | `skills/improve/SKILL.md` § Fold — run this FIRST, before the spawn below |
 | promotion candidate | — | A lesson about the shared rules, stripped of any one project's names. | It is kept for a later sweep that may add it to the rules every project receives. | `skills/improve/SKILL.md` § Step 5b: Promotion candidates (optional, asks first) |

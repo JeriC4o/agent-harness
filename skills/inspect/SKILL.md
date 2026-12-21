@@ -1,7 +1,7 @@
 ---
 name: inspect
-description: "Analyse a finished session for harness defects: loops, gates re-run without a state change, review rounds that burned their cap, turns that went round and round. A script finds the candidates; the inspector agent reads the run where they point and judges. Proposes Learning Log entries and never edits an instruction file."
-when_to_use: "Activate when the user asks why a session went in circles, where its effort went, or what the harness itself cost — and after a run that burned a review cap, re-ran a gate with no state change between runs, or spent several rounds on one finding. It reads a FINISHED session, so it is near-useless mid-task: the transcript it would read is the one still being written, and the loop it would find is the one still running. It proposes Learning Log entries and edits no instruction file. SKIP when the question is what the instructions SAY rather than what a run did (that is /ai-audit), when it is whether a diff is correct (that is self-review), and when nothing actually looped — a clean run has nothing to report and this pass is not free. PUT THE CALL TO THE USER rather than taking it on a hunch: it costs a full pass over a whole transcript."
+description: "Analyse a finished session for harness defects: loops, gates re-run without a state change, review rounds that burned their cap, turns that went round and round. A script finds the candidates; the inspector agent reads the run where they point and judges. Proposes fixes and never edits an instruction file."
+when_to_use: "Activate when the user asks why a session went in circles, where its effort went, or what the harness itself cost — and after a run that burned a review cap, re-ran a gate with no state change between runs, or spent several rounds on one finding. It reads a FINISHED session, so it is near-useless mid-task: the transcript it would read is the one still being written, and the loop it would find is the one still running. It proposes fixes and edits no instruction file. SKIP when the question is what the instructions SAY rather than what a run did (that is /ai-audit), when it is whether a diff is correct (that is self-review), and when nothing actually looped — a clean run has nothing to report and this pass is not free. PUT THE CALL TO THE USER rather than taking it on a hunch: it costs a full pass over a whole transcript."
 model: opus
 argument-hint: "[session.jsonl path, or omitted for the most recent session of this project]"
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash(scripts/session-events.sh:*), Bash(scripts/trace-tokens.sh:*), Bash(scripts/loop-metrics.sh:*), Bash(scripts/human-findings.sh:*), Bash(ls:*), Bash(git branch:*), Bash(git status:*), Bash(jq:*)
@@ -10,8 +10,7 @@ allowed-tools: Read, Write, Edit, Glob, Grep, Bash(scripts/session-events.sh:*),
 Reads what a session actually did and reports where the **harness** sent the agent in circles — as opposed
 to `/ai-audit`, which reads what the instructions say, and `self-review`, which reads a diff.
 
-> **Branch gate — first action.** `git branch --show-current`. This skill writes a Learning Log entry, and
-> AXIOM 1 binds on any file write. If it is the default branch, branch before Step 4.
+> **No branch is needed.** This skill writes no file in the project: its fixes leave through Step 4's routes.
 
 ## Step 0: Resolve the session
 
@@ -134,11 +133,11 @@ Agent(subagent_type="inspector", prompt="
   Here is the human-raised count for its pull request: <paste the --branch JSON, or the reason it could not compute>
   The transcript is at <path>. Start from the signatures, then read the run where they point —
   by seq range, turn, or timestamp span. Do not read it front to back; it does not fit.
-  Quote the run where the quote is the evidence; do not copy a credential into an entry.
+  Quote the run where the quote is the evidence; do not copy a credential into the report.
   Report: (a) signatures that could not run and why — and whether the ledger was available,
   (b) confirmed defects with the instruction at fault, (c) dismissed candidates with the reason,
   (d) candidates the live cascade MISSED, which is how the detector gets tuned,
-  (e) proposed Learning Log entries.
+  (e) one proposed fix per confirmed defect: the instruction file, the section, and the change.
 ")
 ```
 
@@ -156,7 +155,7 @@ needs for judging.
 Show the user, in this order:
 
 1. signatures that did not run, and why — **first, always**, and whether the ledger was there;
-2. confirmed defects, each with its evidence and the instruction at fault;
+2. confirmed defects, each with its evidence, the instruction at fault and the proposed fix;
 3. dismissed candidates and why they were dismissed;
 4. what the live cascade missed — a defect confirmed here that nothing flagged at the time is a finding
    about the DETECTOR, and it is the only way the thresholds ever move.
@@ -164,17 +163,18 @@ Show the user, in this order:
 A dismissal is a result. A run that confirms nothing but dismisses six candidates with reasons is a good
 run, and saying so is what stops the next one from being ignored.
 
-## Step 4: Write the entries — on approval only
+## Step 4: Hand the fixes over — on approval only
 
-On approval, append the agent's proposed entries to `ai-docs/learnings/<username>-<branch>.md`
-([§ Target file](${CLAUDE_PLUGIN_ROOT}/docs/templates/learnings-entry-format.md#target-file)), `Kind:
-correction`, `Escalated? no`.
+Each fix the user approves takes the route of the file at fault:
 
-**The orchestrator writes them; the agent does not.** And `Escalated? no` is binding: this skill proposes,
-`/improve` escalates across accumulated evidence from many sessions. Fixing the rule in the same breath as
-judging it is grading your own work.
+| The instruction at fault is in… | Route |
+|---|---|
+| the plugin, and this project only uses it | the user runs `/harness:report-defect`, which drafts, checks and files it |
+| the plugin, and this is the harness repo | a ticket carrying the evidence and the fix |
+| the project's own files | a ticket, or an edit the user asks for as its own piece of work |
 
-Per Boundary rule 2, a Learning Log write triggers **no other instruction-file edit in the same turn**.
+**This skill edits no instruction file.** Fixing the rule in the same breath as judging it is grading your
+own work. No Learning Log entry is written: the log is switched off ([`${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md` § Learning Log](${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md#learning-log)).
 
 ## Calibration
 
@@ -207,7 +207,7 @@ keeps producing dismissals is a threshold to adjust, and saying that out loud be
 
 ## FORBIDDEN
 
-- Writing an entry that carries a credential recovered from the run. Say a value was read, not what it was.
+- Putting a credential recovered from the run into the report or a fix. Say a value was read, not what it was.
 - Reading the transcript yourself to double-check the agent. The agent judges; re-reading the run in the
   orchestrator spends the context the user is waiting on and duplicates work already done.
 - Editing any instruction file from this skill — including "while we are here" fixes for a defect it found.

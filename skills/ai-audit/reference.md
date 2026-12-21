@@ -86,6 +86,8 @@ A skill directory may contain SKILL.md plus supporting files. Audit checks:
 
 ## Checklist L — Learning-Log field coherence
 
+**Not run while the Learning Log is switched off** ([`${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md` § Learning Log](${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md#learning-log)).
+
 When ${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md § Learning Log's *Entry format* lists a field maintained by `/improve` and `/ai-audit` (currently `Escalated?` and `Superseded by:`), verify each field is covered in **all five** mandatory locations:
 
 | Location | Required content |
@@ -177,6 +179,8 @@ wc -m AGENTS.md CLAUDE.md CLAUDE.local.md ai-docs/context.md ${CLAUDE_PLUGIN_ROO
 The 35,000–39,999 band is actionable, NOT a passive heads-up. Recurring misclassification: large instruction files (e.g. AGENTS.md around 36k chars) get tagged "Heads-up surfaced — no fix this pass" and extraction is deferred. When the band fires, propose a concrete extraction plan in the same `/ai-audit` pass — list candidate verbose subsections + the page reached by link each moves to + the anchored pointers to leave behind — and ask the user to approve via the SKILL.md Step 2.5 `minor` rule. The point of the band (separate from the 40k hard cap) is to give one full `/task` cycle of headroom; deferring to "next `/ai-audit`" wastes that headroom.
 
 ## Checklist N — Bidirectional `## Patterns` ↔ `Kind: validation` coherence
+
+**Not run while the Learning Log is switched off** ([`${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md` § Learning Log](${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md#learning-log)).
 
 The carrot-side analog of Checklist C. Every promoted-from-validation carrot must round-trip in both directions:
 
@@ -281,6 +285,8 @@ The project's absolute path appears in `~/.claude/harness/registry.json` (or `$H
 all → `minor`.
 
 ## Checklist T — Candidate hygiene (project surface)
+
+**Not run while the Learning Log is switched off** ([`${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md` § Learning Log](${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md#learning-log)).
 
 Every `ai-docs/learnings/.promote/*.md` still passes `check-candidate.sh`. A refused candidate → `major`:
 it will never be swept, and nothing else reports that, so the lesson sits there looking promoted while

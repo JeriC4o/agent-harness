@@ -1,5 +1,8 @@
 # Agent Learnings Log
 
+> **Switched off.** No entry is added and none is turned into a rule; the existing ones stay as they are.
+> `${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md` § Learning Log says what to do instead.
+
 Running log of corrections and validated non-obvious approaches. Read by the `/improve` skill.
 
 This file is the **ARCHIVE** half of the Learning Log. **No NEW entry is authored here** — new entries go

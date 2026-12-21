@@ -1,10 +1,15 @@
 ---
 name: improve
-description: "Fold merged-branch learning files into the archive, then analyze the Learning Log union (ai-docs/learnings.md plus ai-docs/learnings/*.md), find repeating patterns, propose instruction updates and escalation to hooks."
+description: "SWITCHED OFF: says so and stops. When on: fold merged-branch learning files into the archive, then analyze the Learning Log union (ai-docs/learnings.md plus ai-docs/learnings/*.md), find repeating patterns, propose instruction updates and escalation to hooks."
 model: opus
 disable-model-invocation: true
 argument-hint: "[optional context]"
 ---
+
+> **STOP — switched off.** The Learning Log is switched off in every project ([`${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md` § Learning Log](${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md#learning-log)). Do not fold, do not
+> spawn `self-improve`, do not draft a promotion candidate, whatever context the command came with. Tell the
+> user in one sentence that turning recorded mistakes into rules is switched off; if they came with a rule to
+> change, name that edit instead. End here. Everything below binds only once that AXIOM is removed.
 
 ## Fold — run this FIRST, before the spawn below
 

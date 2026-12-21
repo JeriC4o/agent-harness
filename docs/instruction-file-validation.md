@@ -85,7 +85,7 @@ Inline the assumption ("`git diff main` shows the working tree, `git diff main..
 
 ## Where validation results live
 
-After a validation pass:
+While the Learning Log is switched off ([`${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md` § Learning Log](${CLAUDE_PLUGIN_ROOT}/docs/agents-method.md#learning-log)), the result goes into the pull request that changes the rule, and no entry is written. Once it is on, after a validation pass:
 
 - PASS → append a `Kind: validation` entry to `ai-docs/learnings/<username>-<branch>.md` confirming the rule fires; `/ai-audit` Checklist N then expects a back-link from a `## Patterns` section (for carrots) or a propagation row in AGENTS.md (for sticks).
 - FAIL → append a `Kind: correction` entry naming the bias category; the next `/improve` run will rewrite the rule.
