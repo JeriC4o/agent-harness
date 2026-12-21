@@ -1,7 +1,8 @@
 # Promotion candidates
 
 > **Switched off**, with the Learning Log: no candidate is drafted and no sweep reads this directory. The
-> contract below binds only once the log is switched back on.
+> contract below binds only once the log is switched back on, **except [`deny-extra.txt`](#deny-extratxt)**:
+> the redaction gate still reads it on every `/harness:report-defect` report, so keep adding terms to it.
 
 A lesson learned in this project stays in this project. This directory is the **only** way one can reach
 the shared harness, and it exists so that crossing costs something deliberate.

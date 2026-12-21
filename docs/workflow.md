@@ -104,11 +104,12 @@ Stage by name. Why: a breadth-add sweeps in `.env`, secrets, IDE files, and gene
 `.gitignore` does not cover.
 
 **Carve-out — a NAMED directory is not one of the banned forms.** The ban lists exactly the unbounded
-forms, and its rationale is unbounded breadth. `git add ai-docs/learnings` names one directory whose entire
-contents are, by construction, the Learning Log entries this PR is required to carry — none of the
-rationale reaches it. The `auto-stage-learnings` hook uses that form deliberately, because a per-branch
-entry file is **untracked on first write** and no per-file spelling can name a file the hook may not
-derive. Do not flag it as a breadth violation.
+forms, and its rationale is unbounded breadth. While the Learning Log is on, `git add ai-docs/learnings`
+names one directory whose entire contents are, by construction, the Learning Log entries this PR is
+required to carry — none of the rationale reaches it. The `auto-stage-learnings` hook then uses that form
+deliberately, because a per-branch entry file is **untracked on first write** and no per-file spelling can
+name a file the hook may not derive. Do not flag it as a breadth violation. While the log is switched off
+the hook stages nothing, and a change under that directory is staged by name like any other.
 
 Copy the paths to stage **verbatim from `git status --porcelain` output** — never reconstruct them from
 memory or from an absolute path.
@@ -125,7 +126,7 @@ Before every `git commit` during a PR task, check `git status` for `ai-docs/lear
 learnings are part of the task deliverable and must be visible in the PR diff. New entries go to the
 per-branch file ([§ Target file](templates/learnings-entry-format.md#target-file)), which is **untracked on
 first write**, so stage the named directory: `git add ai-docs/learnings` (see § Explicit-file staging for
-why that is not a breadth violation). Hook `auto-stage-learnings` enforces both on `git commit`.
+why that is not a breadth violation). Hook `auto-stage-learnings` enforces both on `git commit` while the log is on.
 
 After every push (reviewer-comment fix, self-review fix, CI fix): if a learning entry was written *after*
 the last code commit landed, give it its own commit on the feature branch in the same turn — do not leave

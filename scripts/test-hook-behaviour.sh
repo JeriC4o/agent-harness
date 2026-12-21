@@ -1520,7 +1520,12 @@ case "$got" in
   *) bad "an entry added mid-file is told the log is switched off, not how to place it (got [$got])" ;;
 esac
 run_hook PreToolUse Bash 1 "$(payload_for commit_dirty_learnings)"
-says_off "a commit that stages the log says it is switched off" "$(ctx_of_out)"
+says_off "a commit with a change under the log is told it is switched off" "$(ctx_of_out)"
+if git -C "$PROJ" diff --quiet -- ai-docs/learnings.md; then
+  bad "and the change is left unstaged, so no entry rides into the commit"
+else
+  ok "and the change is left unstaged, so no entry rides into the commit"
+fi
 
 printf '\n%s passed, %s failed, %s could not run\n' "$PASS" "$FAIL" "$CANNOT"
 [ "$FAIL" -eq 0 ] || exit 1
