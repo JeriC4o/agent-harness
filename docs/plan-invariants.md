@@ -222,23 +222,25 @@ describes ship either way.
 | Surface | What it covers |
 |---|---|
 | The refusal | The six pages above, in a session that ran `/improve`, `/improve-global` or `/ai-audit` — nothing else |
-| The detection | The instruction material on five named surfaces — the project profile, the method pages, the scaffolding a consuming project receives, the text the enforcement layer writes into context as a session or a tool use begins, and the checks and suites where element lists live as data. Not everything an agent reads: a tracked file outside all five is outside the detection, which is what the three named exclusions and the report's own count of unaccounted files exist to say out loud |
+| The detection | The instruction material on five named surfaces — the project profile, the method pages, the scaffolding a consuming project receives, the text the enforcement layer writes into context as a session or a tool use begins, and the checks and suites where element lists live as data. Not everything an agent reads: a tracked file outside all five is outside the detection, which is what the four named exclusions and the report's own count of unaccounted files exist to say out loud |
 
 **Being outside the refusal is never being outside the detection — for every surface the detection
 examines.** A mandate landing on an unrefused page of those five is still caught and named, as far as the
 element derivation reads the page that carries it and the coverage sweep recognises the words it arrives
-in; one landing on a surface that is deliberately out is not, which is why the three exclusions below are
+in; one landing on a surface that is deliberately out is not, which is why the four exclusions below are
 named with their reasons and their sizes. The report says which surfaces it examined and which it did not,
 because a surface that was not examined is a different outcome from one examined and found clean — and a
 decision to leave a surface freely editable must not quietly also remove it from what is checked.
 
-Three surfaces are deliberately out of the detection, and the report names each one with its reason
+Four surfaces are deliberately out of the detection, and the report names each one with its reason
 rather than omitting it: the plan documents themselves, which are the artefacts under these rules and
 which quote principle text by construction; the Learning Log, where an entry is a proposal rather than
-a rule; and the repository's own mechanics — what configures the repository, what declares the plugin, and
+a rule; the repository's own mechanics — what configures the repository, what declares the plugin, and
 committed measurement data — where the ground is not that nobody reads them but that none of them states a
-rule a spec or a design is held to. Each exclusion carries a membership rule and not only a name, so the
-three together account for every tracked file that is on no examined surface, and the report counts what
+rule a spec or a design is held to; and the REPL's folder with its release pipeline — the server's
+sources, its build pin and the pipeline that builds and checks it — on the same ground. Each exclusion
+carries a membership rule and not only a name, so the four together account for every tracked file that is
+on no examined surface, and the report counts what
 neither a surface nor an exclusion claims. **That count should be zero, and a non-zero one is the report
 saying nothing at all about those files.** It is the figure that would have caught eight tracked files
 sitting outside both sets while every run read as clean.

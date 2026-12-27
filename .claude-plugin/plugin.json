@@ -1,13 +1,18 @@
 {
   "name": "harness",
   "displayName": "Agent Harness",
-  "version": "0.1.72",
+  "version": "0.1.73",
   "description": "Spec workflow from interview to pull request, reactive bugfix loop, and skeptical review subagents, with instruction-surface auditing.",
   "author": {
     "name": "JeriC4o"
   },
   "repository": "https://github.com/JeriC4o/agent-harness",
   "license": "Apache-2.0",
+  "mcpServers": {
+    "repl": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/repl/launch.sh"
+    }
+  },
   "keywords": [
     "workflow",
     "spec-driven",

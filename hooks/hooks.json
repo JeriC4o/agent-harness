@@ -45,6 +45,17 @@
             "statusMessage": "Loading the glossary..."
           }
         ]
+      },
+      {
+        "matcher": "startup|resume|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/repl/launch.sh --prepare",
+            "timeout": 90,
+            "statusMessage": "Checking the REPL server..."
+          }
+        ]
       }
     ],
     "PreToolUse": [

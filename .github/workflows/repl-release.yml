@@ -1,0 +1,101 @@
+# Builds the REPL server (repl/server/) for macOS and Linux and publishes it as
+# a release not marked latest. Runs on a tag repl-v<version>, where <version> is
+# Cargo.toml's. Nothing is published until every archive has passed, on its own
+# platform, smoke.py (each refusal and each command let through, shown on the
+# packed build) and prepare_test.py (the launcher of the same commit, with its
+# off switch and every failure planted).
+name: repl release
+
+on:
+  push:
+    tags: ["repl-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Pack arm64
+        run: python3 repl/server/package.py --target aarch64-apple-darwin --platform darwin-arm64 --out dist
+      - name: Pack x64
+        run: python3 repl/server/package.py --target x86_64-apple-darwin --platform darwin-x64 --out dist
+
+      - name: Check arm64
+        run: python3 repl/checks/smoke.py dist/harness-repl-*-darwin-arm64.tar.gz
+      - name: Check the launcher with arm64
+        run: python3 repl/checks/prepare_test.py dist/harness-repl-*-darwin-arm64.tar.gz
+      - name: Check x64 under Rosetta
+        run: python3 repl/checks/smoke.py dist/harness-repl-*-darwin-x64.tar.gz --arch x86_64
+      - name: Check the launcher with x64 under Rosetta
+        run: python3 repl/checks/prepare_test.py dist/harness-repl-*-darwin-x64.tar.gz --arch x86_64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos
+          path: dist/
+
+  linux:
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, target: x86_64-unknown-linux-musl, platform: linux-x64 }
+          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, platform: linux-arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install musl
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+
+      - name: Pack
+        env:
+          TARGET_CC: musl-gcc
+        run: python3 repl/server/package.py --target ${{ matrix.target }} --platform ${{ matrix.platform }} --out dist
+
+      - name: Check on the runner (Ubuntu 24.04, glibc)
+        run: python3 repl/checks/smoke.py dist/harness-repl-*-${{ matrix.platform }}.tar.gz
+      - name: Check the launcher on the runner
+        run: python3 repl/checks/prepare_test.py dist/harness-repl-*-${{ matrix.platform }}.tar.gz
+      # Alpine has no curl here, so the launcher downloads with wget.
+      - name: Check on Alpine (musl), in an unprivileged container with python3 and git only
+        run: >
+          docker run --rm -v "$PWD:/w:ro" alpine:3.21 sh -ec
+          'apk add --no-cache python3 git > /tmp/apk.log;
+          mkdir /work; cd /work;
+          python3 /w/repl/checks/smoke.py /w/dist/harness-repl-*-${{ matrix.platform }}.tar.gz;
+          python3 /w/repl/checks/prepare_test.py /w/dist/harness-repl-*-${{ matrix.platform }}.tar.gz'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.platform }}
+          path: dist/
+
+  publish:
+    needs: [macos, linux]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: dist-*
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" dist/*
+          --repo "$GITHUB_REPOSITORY"
+          --latest=false
+          --title "REPL server $GITHUB_REF_NAME (macOS, Linux)"
+          --notes "The harness plugin's REPL server, built from $GITHUB_SHA, packed with TypeScript 7's tsc (Apache-2.0; its LICENSE and NOTICE are inside each archive)."

@@ -11,18 +11,19 @@
 
 ## Build & Test
 
-This repo ships instruction files and shell scripts; it has no compiler.
+This repo ships instruction files and shell scripts, and the REPL server's sources, which only its release
+pipeline compiles; the check list compiles nothing.
 
 | Placeholder | Meaning | This project |
 |---|---|---|
-| `%BUILD_CMD%` | Compile the changed module | n/a — no build step |
+| `%BUILD_CMD%` | Compile the changed module | n/a here — the REPL server's sources under `repl/server/` are built only by the release pipeline, `.github/workflows/repl-release.yml`; nothing in the check list builds |
 | `%TEST_CMD%` | Run the checks a touched path selects | `bash scripts/run-checks.sh --only <member>[,<member>…]` — members named as `--list` prints them; the selection comes from § Touched-scope selection below. A `<module-path>` argument is accepted, **ignored, and reported as ignored**: the selection is `--only`'s alone |
 | `%FULL_CHECK_CMD%` | Run the full check list, once, after review approves | `bash scripts/run-checks.sh` — the whole list below in one call |
 | `%FORMAT_CMD%` | Auto-format changed files | n/a |
 | `%LINT_CMD%` | Lint as the gate | `git ls-files -z '*.sh' \| xargs -0 -n1 bash -n` and `jq -e .` on every manifest — the `xargs` form is load-bearing, see check 4. `run-checks.sh` runs both as its `shell-syntax` and `manifests` members |
 | `<module-path>` | How a module is addressed | a top-level dir: `skills/`, `agents/`, `docs/`, `rules/`, `hooks/` |
 
-**Structural checks that stand in for a test suite** — run all ten before any commit that touches
+**Structural checks that stand in for a test suite** — run all eleven before any commit that touches
 instruction files.
 
 **`bash scripts/run-checks.sh` runs every one of them in a single call**, reporting a verdict per member
@@ -89,7 +90,7 @@ is the same commands.
    `skills/task/scripts/test-check-fix-plan.sh`, `skills/task/scripts/test-check-fix-plan-report.sh`,
    `scripts/test-check-plan-invariants.sh`, `scripts/test-check-propagation-patterns.sh`,
    `scripts/test-check-spec-criteria.sh`, `scripts/test-check-release.sh`,
-   `scripts/test-check-plan-convergence.sh`, `scripts/test-check-plan-links.sh`,
+   `scripts/test-check-plan-convergence.sh`, `scripts/test-check-plan-links.sh`, `scripts/test-check-repl-pin.sh`,
    `scripts/test-hook-behaviour.sh`, `scripts/test-default-branch-hooks.sh`,
    `scripts/test-run-checks.sh`, `scripts/test-check-method-purity.sh`,
    `scripts/test-check-instruction-size.sh`, `scripts/test-check-vocabulary.sh`.
@@ -124,7 +125,7 @@ is the same commands.
    input, a template that moved, an empty extraction, an unreadable corpus file and an untracked payload
    all take that branch rather than reading as agreement. Its verdict line carries the principle,
    element, surface, page, unaccounted and finding counts, followed by a roster marking each
-   surface examined-clean, examined-with-findings or not-examined and naming the three excluded by design
+   surface examined-clean, examined-with-findings or not-examined and naming the four excluded by design
    with their reason, so a run that silently examined fewer surfaces or fewer pages than the corpus holds
    is distinguishable from a clean one: **read those counts and that roster, not only the exit status.**
    `unaccounted` reads the other way from the four measurement figures beside it — those should be large
@@ -157,9 +158,20 @@ is the same commands.
    malformed glossary entry, an unreadable covered file and a script its tokenizer refuses are each a
    could-not-run. Its verdict line carries the counts, then a per-surface roster. Needs `python3`.
    **Numbered `5e` for the reason item `5a` gives.**
+5f. `bash scripts/check-repl-pin.sh` — `repl/release.pin` names the build made from the REPL's sources as
+   they stand here: its version is `repl/server/Cargo.toml`'s, its address ends in `repl-v<version>`, all
+   four platform checksums are 64 hex digits, and every file under `repl/server/` and `repl/launch.sh`,
+   tracked or untracked-not-ignored, is the same as at the pinned `REPL_COMMIT`, a file on one side only
+   included. So a change to the server or the launcher stays red until a new build is tagged, published
+   and pinned; the release checks under `repl/checks/` are outside that set, so editing one needs no
+   release. The pin is read as text, never sourced. Exits `0 clean / 1 findings / 2 cannot run`; a shallow
+   clone and a pinned commit the clone lacks are could-not-runs naming the fetch. Its verdict line carries
+   the version, the checksum count, the commit and the files compared on each side. Not checked: that the
+   checksums are those of that commit's build — they are copied from the release's published `.sha256`
+   files. **Numbered `5f` for the reason item `5a` gives.**
 
 **Delivery gates** — the checks above validate this repository's CONTENTS; these three validate that the
-contents reach a consumer. The ten structural checks cannot see delivery by construction: the first two
+contents reach a consumer. The eleven structural checks cannot see delivery by construction: the first two
 gates exist because a bug got past every check there was at the time, the third because nothing above it
 walks an upgrade against a *pre-existing* install:
 
@@ -233,9 +245,12 @@ at that heading.
 | `scripts/full-history.sh` | `scripts/test-plan-freeze.sh`, `scripts/test-checklist-ledger.sh`, `scripts/test-check-release.sh` |
 | `scripts/ref-current.sh`, `hooks/lib/default-branch.sh` | `scripts/test-check-release.sh` |
 | `scripts/ref-current.sh` — the freeze lookup asks it which remote a fetch names | `scripts/test-plan-freeze.sh`, `scripts/test-checklist-ledger.sh` |
+| `scripts/ref-current.sh`, `scripts/full-history.sh` — the REPL pin check names its fetch through one and reads history through the other | `scripts/test-check-repl-pin.sh` |
 | `skills/improve/SKILL.md`, `hooks/lib/default-branch.sh` | `scripts/test-fold.sh` |
 | `hooks/lib/default-branch.sh` — branch protection and the diff-range guard call it | `scripts/test-hook-behaviour.sh`, `scripts/test-default-branch-hooks.sh` |
 | `.claude/settings.json`, `templates/project/.claude/settings.json` | `scripts/test-hook-behaviour.sh` |
+| `repl/launch.sh`, `repl/release.pin` | `scripts/test-hook-behaviour.sh` |
+| `repl/server/**`, `repl/launch.sh`, `repl/release.pin` | `repl-pin` |
 | `scripts/check-plan-convergence-holding.py` | `scripts/test-check-plan-links.sh` |
 | `scripts/deliberate-absence.sh` | `scripts/test-check-plan-links.sh`, `scripts/test-check-plan-convergence.sh`, `scripts/test-plan-archive.sh` |
 | `docs/plan-invariants.md`, `ai-docs/plans/done/` | `scripts/test-plan-archive.sh` |
@@ -293,10 +308,12 @@ in a branch name and a spec header, where a bare `#` does not belong. It maps on
 
 See [`ai-docs/context.md`](ai-docs/context.md) § Language profile. In short: Markdown instruction files
 plus POSIX shell, with nine non-shell payload files in three other languages — two `awk`, one `jq` and
-six `python3`; no compiled sources. Each is a SIBLING a `.sh` entry point loads, never an entry
+six `python3`. Each is a SIBLING a `.sh` entry point loads, never an entry
 point itself, so every caller still invokes a shell script. **The count in this sentence
 moves whenever a payload sibling is added**, and nothing derives it — the sibling list it summarises is on
-the profile page, and the two have already fallen out of step once.
+the profile page, and the two have already fallen out of step once. The REPL server's Rust sources under
+`repl/server/` are built only by the release pipeline, which runs the REPL's `.py` checks and its packer
+directly: they are outside the payload-sibling rule, and the check list neither builds nor runs them.
 
 ## Project-specific conventions
 

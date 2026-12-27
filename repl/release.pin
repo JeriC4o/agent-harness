@@ -1,0 +1,9 @@
+# The build launch.sh downloads. The SHA-256 values are written after the
+# release workflow publishes the build, from the .sha256 files it attaches.
+REPL_VERSION=0.4.0
+REPL_RELEASE_URL=https://github.com/JeriC4o/agent-harness/releases/download/repl-v0.4.0
+REPL_SHA256_DARWIN_ARM64=389decb0d5c655a607d4fcab3db6746f250d0e6ec7395912a28b821067afbcd3
+REPL_SHA256_DARWIN_X64=ffc894bc234067f3ddb1437d6b37019e742704d08521bab85641631d61e3963d
+REPL_SHA256_LINUX_X64=6218ebc2264aa461d3594a613f71eed858c014ecd95ca2e7a592472af2480dae
+REPL_SHA256_LINUX_ARM64=0cf77b6a95cea6e1c5a2995f69bee161e9a681cdedd0bccecbbccc93392cb760
+REPL_COMMIT=57163f0b90188cdd2da4101bbc5355a7c02ef878

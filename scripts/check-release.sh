@@ -35,7 +35,7 @@ set -uo pipefail
 HERE=$(cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(cd -- "${HERE}/.." && pwd)
 MANIFEST=".claude-plugin/plugin.json"
-SHIPPED='^(skills/|agents/|rules/|hooks/|docs/|scripts/|templates/|\.claude-plugin/)'
+SHIPPED='^(skills/|agents/|rules/|hooks/|docs/|scripts/|templates/|repl/|\.claude-plugin/)'
 
 cannot() { printf 'check-release: %s\n' "$1" >&2; exit 2; }
 
