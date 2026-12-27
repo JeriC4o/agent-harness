@@ -41,7 +41,8 @@ subcommand. The rules are rewritten to refuse five acts and let every other push
   included: one naming no branch, bare or with the remote alone; one taking every branch, every tag or a
   mirror; one giving a pattern or git's matching form `:`; one giving the branch checked out as `HEAD` or
   `@`. Its reason says such a push is made only with the person's permission; the REPL cannot see that
-  permission, so it runs none, and a permitted one is made outside it;
+  permission, so it runs none, and a permitted one is made outside it. A push that is also another refused
+  act, skipping the repository's hooks or naming the default branch, gets that act's reason instead;
 - a commit or a push that skips the repository's own hooks: by `--no-verify`, `-n` on a commit, or a
   hooks folder other than the one git reads for the repository without the command's own settings;
 - a commit message carrying a co-author trailer, in any message git commits without an editor: given on
