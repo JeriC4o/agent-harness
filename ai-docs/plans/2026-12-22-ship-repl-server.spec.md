@@ -103,11 +103,14 @@ The prototype's operating-system sandbox is not carried over (Out of scope).
   to install for it on Linux; no setting to switch it off; no message about it. The criteria that stated
   its confinement, its states and its messages — AC4, AC5 and AC9 — are withdrawn with it, and their ids
   are not reused.
-- **Stopping a deliberate detour around the REPL's refusals.** Those refusals read the command the REPL
-  starts. They catch the agent's ordinary commands, and git or gh named by full path or started through a
-  wrapper such as env. They do not catch a program that runs git or gh by full path from inside itself, a
-  git alias that runs a shell command, or a program that changes the repository or calls GitHub without
-  git or gh. The plugin's checks on shell commands miss the same routes. Closing them belongs to #234: a
+- **Stopping a deliberate detour around the REPL's refusals.** Those refusals read only the command the
+  REPL itself starts. They catch the agent's ordinary commands, and git or gh named by full path or started
+  through a launcher that takes a program and its arguments, such as env, nice or timeout. Whatever the
+  started program runs from inside itself passes them, since that outer program is all they see: a shell,
+  an interpreter or a script that runs git or gh by name, as a shell given a command string that commits
+  without the repository's own hooks does; a program that runs git or gh by full path; a git alias that
+  runs a shell command; and a program that changes the repository or calls GitHub without git or gh. The
+  plugin's checks on shell commands miss the same routes. Closing them belongs to #234: a
   sandbox over the whole agent, plus GitHub's own branch rules.
 - **Releasing the plugin itself from CI** (#194) and **keeping hook cases as data run in CI** (#227).
 
@@ -170,7 +173,7 @@ The prototype's operating-system sandbox is not carried over (Out of scope).
 |---|-----------|
 | AC1 | On macOS (Apple silicon and Intel) and on Linux (x64 and arm64, on glibc- and musl-based systems), with the off switch not set, a session started after installing the plugin, or after updating an existing install by the README's documented procedure, has the REPL's two operations, with no step by the person and nothing installed beyond the plugin. |
 | AC2 | A script with a type error runs none of its code — nothing it would write is written, no program it would start starts — and the error is reported with its line. A script that type-checks runs, returns the value of its last expression, and what it declares stays available, with its types, to later scripts until the REPL is reset. |
-| AC3 | Inside the REPL, each of these is refused with its reason before any program starts or any file is touched: a commit or a push on the default branch; a commit or push that skips the repository's own hooks; a commit message carrying a co-author trailer; merging a pull request; a write outside the project or into its version-control folder; a read of a file whose name marks it as holding credentials. Each refusal of a command holds whether the command names its program bare, by its full path, or through a wrapper that starts it, such as env. Nothing else that pushes or posts is refused: a push to any other branch, and opening, editing, commenting on, reviewing, closing or reopening a pull request or an issue, run, and whether the person is asked first is left to the agent's own rules and Claude Code's permission mode, as for the same command run from the shell. |
+| AC3 | Inside the REPL, each of these is refused with its reason before any program starts or any file is touched: a commit or a push on the default branch; a commit or push that skips the repository's own hooks; a commit message carrying a co-author trailer; merging a pull request; a write outside the project or into its version-control folder; a read of a file whose name marks it as holding credentials. Each refusal of a command holds whether the command names its program bare, by its full path, or through a launcher that takes a program and its arguments and starts it, such as env, nice or timeout; a shell or an interpreter given a command string is not such a launcher (Out of scope). Nothing else that pushes or posts is refused: a push to any other branch, and opening, editing, commenting on, reviewing, closing or reopening a pull request or an issue, run, and whether the person is asked first is left to the agent's own rules and Claude Code's permission mode, as for the same command run from the shell. |
 | AC6 | The REPL's server never shows as failed. When the build cannot be had, the platform has no build, or the off switch is set, the server still connects, offers no tools, and gives the reason; the next session tries again. The rest of the plugin works as before in every one of these cases. |
 | AC7 | On a machine with no pinned build in the plugin's data folder and the off switch not set, the first session downloads it once, whichever of the server's start and the session-start check comes first, while the other waits; later sessions make no network request for it. When the download lands after the server gave up waiting, the person is told at that session's start to reconnect the server. |
 | AC8 | A downloaded build is unpacked and run only when its checksum equals the one pinned for that platform. When the download fails or the checksum differs, the person sees at that session's start a message naming the address and the reason, the model is given the same notice, and the next session tries again. |
