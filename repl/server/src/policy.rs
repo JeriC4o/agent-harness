@@ -33,13 +33,15 @@ const HOOKS_MOVED: &str = "hooks folder is not the repository's own, so it skips
 const GIT_GLOBAL_VALUE: &[&str] =
     &["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--shallow-file", "--attr-source"];
 
-// Builtins only, which no alias can shadow, so finding one needs no lookup.
+// Commands older than `--list-cmds`, so every git that answers that lookup has
+// them and no alias can shadow them there. A newer one, such as `switch`, is
+// looked up, since a git without it runs an alias by its name.
 const GIT_BUILTINS: &[&str] = &[
     "add", "am", "apply", "bisect", "blame", "branch", "cat-file", "checkout", "cherry-pick", "clean", "clone",
     "commit", "config", "describe", "diff", "fetch", "for-each-ref", "format-patch", "grep", "help", "init", "log",
     "ls-files", "ls-remote", "ls-tree", "merge", "mv", "notes", "pull", "push", "rebase", "reflog", "remote", "reset",
-    "restore", "rev-list", "rev-parse", "revert", "rm", "show", "show-ref", "stash", "status", "submodule", "switch",
-    "symbolic-ref", "tag", "version", "worktree",
+    "rev-list", "rev-parse", "revert", "rm", "show", "show-ref", "stash", "status", "submodule", "symbolic-ref", "tag",
+    "version", "worktree",
 ];
 
 fn program_name(word: &str) -> &str {

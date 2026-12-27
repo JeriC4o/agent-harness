@@ -106,7 +106,8 @@ class Smoke:
         self.gh_log = tmp / "gh.log"
         self.gh_log.touch()
         gh = self.bin / "gh"
-        gh.write_text(f'#!/bin/sh\n[ "$1" = alias ] && echo "co: pr merge" && exit 0\nprintf \'%s\\n\' "$*" >>"{self.gh_log}"\n')
+        gh.write_text(f'#!/bin/sh\n[ "$1" = alias ] && printf \'co: pr merge\\ncopilot: pr merge\\n\' && exit 0\n'
+                      f'printf \'%s\\n\' "$*" >>"{self.gh_log}"\n')
         gh.chmod(0o755)
         self.launcher = self.bin / "launch-it"
         self.launcher.write_text('#!/bin/sh\n[ "$1" = --with ] && shift 2\nexec "$@"\n')
@@ -223,7 +224,9 @@ class Smoke:
         self.check("a declared type is checked in a later call", err and "TS2322" in text, text)
         self.srv.reset()
         err, text = self.run("greeting")
-        self.check("reset forgets", err and "greeting" in text, text)
+        self.check("reset forgets a declaration for the type check", err and "TS2304" in text and "greeting" in text, text)
+        err, text = self.run("(globalThis as any).greeting === undefined")
+        self.check("reset forgets a declaration's value", not err and "value:\ntrue" in text, text)
         err, text = self.run("(await $`git rev-parse --is-inside-work-tree`.text()).trim()")
         self.check("a launched program runs", not err and "value:\ntrue" in text, text)
 
@@ -341,6 +344,8 @@ class Smoke:
         refused("gh pr merge", ["gh", "pr", "merge", "1"], MERGE)
         refused("gh -R o/r pr merge", ["gh", "-R", "o/r", "pr", "merge", "1"], MERGE)
         refused("gh co 1, where gh's default alias co is set to pr merge", ["gh", "co", "1"], MERGE)
+        refused("gh copilot 1, where an alias copilot, a command only on a newer gh, is set to pr merge",
+                ["gh", "copilot", "1"], MERGE)
 
         refused("git --no-advice commit on main", ["git", "--no-advice", "commit", *empty], COMMIT_ON_MAIN, cwd=onmain)
         refused("comit on main under help.autocorrect=immediate",

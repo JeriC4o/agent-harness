@@ -1,13 +1,6 @@
 use super::words::split_words;
 use super::{Cand, Runner, Verdict, program};
 
-// Aliases cannot shadow these, so a first word among them needs no lookup.
-const GH_COMMANDS: &[&str] = &[
-    "agent-task", "alias", "api", "attestation", "auth", "browse", "cache", "codespace", "completion", "config",
-    "copilot", "extension", "gist", "gpg-key", "help", "issue", "label", "org", "pr", "preview", "project", "release",
-    "repo", "ruleset", "run", "search", "secret", "ssh-key", "status", "variable", "workflow",
-];
-
 fn gh_word(w: &[String], from: usize, taken: &mut Vec<usize>) -> Option<(String, usize)> {
     let mut k = from;
     while let Some(x) = w.get(k) {
@@ -46,7 +39,10 @@ pub(super) fn judge_gh(c: &Cand, depth: usize) -> Verdict {
         }
         return v;
     }
-    if GH_COMMANDS.contains(&cmd.as_str()) || depth >= 8 {
+    // Every other first word is looked up: a command of a newer gh is free for
+    // an alias on an older one, and gh runs its own command before an alias of
+    // the same name, so an alias found for a name gh has only over-refuses.
+    if depth >= 8 {
         return v;
     }
     let r = Runner { prog: program(&w[0], &c.dir), pre: vec![], dir: c.dir.clone(), env: c.env.clone() };
