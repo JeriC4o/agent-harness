@@ -22,9 +22,10 @@ more session-start entry in the plugin's file of automatic steps, running the la
 every project, as the server runs in every project.
 
 `HARNESS_REPL_OFF=1` is the off switch: the launcher answers with no tools and no text before it looks for
-a build, and the prepare mode prints nothing. Set in Claude Code's settings, the variable reaches both
-processes: measured on Claude Code 2.1.352, a server and a session-start hook both saw one set only in the
-settings' `env`. Every message saying the REPL is unavailable names the off switch.
+a build, and the prepare mode stops on it at the same point, printing nothing, so neither downloads
+anything. Set in Claude Code's settings, the variable reaches both processes: measured on Claude Code
+2.1.352, a server and a session-start hook both saw one set only in the settings' `env`. Every message
+saying the REPL is unavailable names the off switch.
 
 **What the REPL refuses of version control and posting.** The prototype's rule, `deny_reason` in
 `prototypes/rust-repl/src/policy.rs` on the prototype branch, refuses every push and every command that
@@ -40,36 +41,32 @@ subcommand. The rules are rewritten to refuse five acts and let every other push
   mirror; one giving a pattern or git's matching form `:`; one giving the branch checked out as `HEAD` or
   `@`. Its reason says such a push is made only with the person's permission; the REPL cannot see that
   permission, so it runs none, and a permitted one is made outside it;
-- a commit or a push that skips the repository's own hooks: `--no-verify`, `-n` on a commit, or a hooks
-  folder set for that one command;
-- a commit message carrying a co-author trailer: in the message given on the command line, in the file it
-  names or on the input the REPL passes it; added by `--trailer`, under that name or under a name or
-  separator git's configuration maps to it; or kept from a commit the command reuses, by `-C`, `-c`,
-  `--amend` or a fixup that keeps its message;
-- merging a pull request: `gh pr merge`, and gh's general API call aimed at the merge endpoint or at a
-  merge mutation.
+- a commit or a push that skips the repository's own hooks: by `--no-verify`, `-n` on a commit, or a
+  hooks folder other than the one git reads for the repository without the command's own settings;
+- a commit message carrying a co-author trailer, in any message git commits without an editor: given on
+  the command line, in a file or on the input the REPL passes it; added as a trailer under any name git's
+  configuration maps to it; kept from a commit the command reuses; or a template, which git commits
+  unedited only beside `--allow-empty-message` with no message of the command's own, and otherwise
+  refuses unedited or ignores beside one (measured with git 2.55.0);
+- merging a pull request with gh's merge command.
+
+**Every spelling git and gh accept.** An option the rules read, git's, gh's or env's, is matched in each
+spelling its program accepts: a long option by any unique prefix of its name, against git's own list of a
+subcommand's options; short options alone, clustered or with the value attached. The subcommand is found
+after the global options; a word there the rules do not know is skipped, not taken as the end of the
+command. Aliases are expanded as git and gh expand them, and a misspelt subcommand git's autocorrection
+would run is refused. Settings, the hooks folder, a template and a reused message are read through git's
+own lookup, under the command's own options and environment. A commit means the commit command, as for
+the plugin's check on shell commands.
 
 **Git's settings that redirect a push that names its branches** make it one that does not name what it
-updates, refused as such unless the command names each destination, as `feat:feat`, or switches the
-setting off. Measured with git 2.55.0 in a throwaway repository, from a feature branch: under a configured
-push mapping (`remote.<name>.push`), or under `push.default=upstream` with the branch's upstream on `main`,
-a push naming `feat` alone updated `main`; `push.followTags` added a tag the push did not name; and
-`submodule.recurse` made the push run a push in each submodule. Nothing else measured changes what the
-rules judge: a mirror setting beside a named branch is refused by git itself, `--prune` beside named
-branches deleted nothing, the other `push.default` modes left a named branch where it was named, and a push
-address setting (`pushurl`, `pushInsteadOf`) changes the repository, not the branch. A template can bring a
-co-author trailer in only through an editor git starts: git refused a template left unedited and ignored
-it beside `-m` or `-F`, measured the same way.
-
-The subcommand is found after the global options, and git's and gh's own aliases are expanded as they would
-expand them. A commit means the commit command, as for the plugin's check on shell commands. Other commands
-that write history on the local default branch run: what they write leaves the machine only by a push, and
-every push the rules judge that would update the default branch is refused, by the branch it names or for
-not naming what it updates. Every lookup these rules make — the branch checked out, a setting, an alias, a
-reused message, the project's `AGENTS.md` — is made in the repository the REPL can know the command
-changes: the folder the REPL starts it in, moved by env's or git's `-C`, or the one `--git-dir`,
-`--work-tree`, `GIT_DIR` or `GIT_WORK_TREE` points at, read with the command's own `-c` options and
-environment.
+updates. Measured with git 2.55.0 from a feature branch: under a push mapping (`remote.<name>.push`), or
+under `push.default=upstream` with the branch's upstream on `main`, a push naming `feat` alone updated
+`main`; `push.followTags` added a tag the push did not name; `submodule.recurse` ran a push in each
+submodule. Naming each destination, as `feat:feat`, clears the first two; the last two are cleared only by
+switching them off. The other settings measured change nothing the rules judge: git refuses a mirror
+setting beside a named branch, and `--prune`, the other `push.default` modes and a push address leave a
+named branch as named.
 
 **The default branch** is no name written into the code; the prototype's main, master and origin/HEAD go.
 It is the branch the `Default branch` row of the project's `AGENTS.md` names, read as the plugin's own
@@ -80,6 +77,13 @@ names none either, the commit or push runs and the REPL's answer says no default
 name one. The rules only ask whether a branch is protected, so #236, which makes protected branches a
 project setting, can widen the row's one branch to a list without touching them.
 
+**The repository judged.** Every lookup is made in the repository the REPL can know the command changes:
+the one git finds from the folder the REPL starts it in, moved by env's or git's `-C`, or the one
+`--git-dir` or `GIT_DIR` names. `--work-tree` and `GIT_WORK_TREE` move the work tree, not the repository,
+so the `Default branch` row is read both at the top of the work tree git uses and in the checkout holding
+the repository, and a branch either row names is protected: the row and the branch always come from the
+same repository.
+
 **Every spelling of the program, with no list of launchers.** Each word of the command whose last path part
 is git or gh begins a command the REPL judges — the first word, `/usr/bin/git`, or the git after `env`,
 `nice`, `ionice` or any other program that takes a program and its arguments — and the whole command is
@@ -87,24 +91,30 @@ refused, starting nothing, when any of them is a refused act. env's options and 
 before git change the folder and the environment judged, as they change git's. What a person may not
 expect: a command that only carries such words, such as `echo git push origin main`, is refused as that
 push would be; a word git or gh takes as the value of one of its own options, as in `git -C vendor/git`,
-starts none. The REPL reads only the command it starts. What that program goes on to start, by name or by
-full path, is not judged — from a shell given a command string, an interpreter, a script, a git alias that
-runs a shell command — nor is a program that changes the repository or calls GitHub without git or gh. Nor
-is a launcher that runs git or gh in a folder of its own choosing, such as find's `-execdir` or nsenter's
-`--wd`:
-the REPL cannot know which repository that is, so it judges the folder it can know, and a commit such a
-launcher makes in a checkout of the default branch elsewhere runs; nor are words a launcher adds to the
-command itself, such as those xargs reads from its input. The plugin's checks on shell commands miss most
-of the same routes, and a full path besides; they catch only a commit or a push written out by name in the
-shell command's text after a space or a separator. This is the known limit the requirements record.
+starts none.
+
+**What is not judged** — the known limit the requirements record. The REPL reads only the command it
+starts. What that program goes on to start, by name or by full path, is not judged — from a shell given a
+command string, an interpreter, a script, a git alias that runs a shell command, an editor git starts —
+nor is a program that changes the repository or calls GitHub without git or gh. Nor is the folder a
+launcher picks for git or gh, such as find's `-execdir` or nsenter's `--wd`: the command is judged in the
+folder the REPL can know, so a commit it makes in a checkout of the default branch elsewhere runs; nor are
+words a launcher adds itself, such as xargs's input. Nor are git's and gh's other commands that reach a
+branch: git's low-level commands that write to a remote without its push command, such as `send-pack`,
+gh's general call to GitHub's API, and gh's repo sync. What other commands write on the local default
+branch leaves the machine by a push the rules judge or by one of these routes. The plugin's checks on shell
+commands miss most of the same routes, and a full path besides; they catch only a commit or a push written
+out by name in the shell command's text after a space or a separator.
 
 **Asking first.** Claude Code approves the REPL as one tool, not command by command: once its tool is
 allowed, a push naming every branch and tag it updates, none of them the default, and the postings the REPL
 lets through run without Claude Code asking. Whether the agent asks the person first is its own rules and
-the permission mode, and the REPL cannot read the mode. What keeps the default branch safe is that a commit
-or push on it, a push that does not name what it updates, and the merge, are refused. The README says so,
-that a push not naming what it updates is made only with the person's permission in every mode, and that
-Claude Code's rules for shell commands do not reach the commands the REPL starts.
+the permission mode, and the REPL cannot read the mode. Among the commands the refusals judge, what keeps
+the default branch safe is that a commit or push on it, a push that does not name what it updates, and the
+merge, are refused; against every route, the known ones included, what holds for a branch on the hosting
+service is the service's own protection of it, where switched on. The README says so, that a push not
+naming what it updates is made only with the person's permission in every mode, and that Claude Code's
+rules for shell commands do not reach the commands the REPL starts.
 
 **The tool description** keeps inviting the model to use the REPL in place of the shell. Its list of what
 is refused becomes exactly the requirements' list — the five acts above, with the reason a push not naming
@@ -125,8 +135,9 @@ flowchart LR
   CC[Claude Code] -->|starts the server| L[launch.sh]
   CC -->|session start| P[launch.sh --prepare]
   L -->|off switch set| N[no tools, no text]
+  P -->|off switch set| Q[prints nothing]
   L -->|build missing| D[download, compare checksum]
-  P --> D
+  P -->|build missing| D
   D --> S[server, no sandbox]
   S -->|reads the Default branch row| AG[project AGENTS.md]
   S -->|judges every git or gh word, then starts| PR[program]
@@ -167,10 +178,15 @@ and the session-start entry in the installed inventory. The pages describing the
   rejected: a file of the REPL's own, which no suite reads.
 - The server is declared inside the manifest — rejected: a root `.mcp.json`, which would also register it as
   this repository's own server.
-- One glossary entry, "REPL", covering the off switch; the session-start entry is named by its hook id, as
-  every hook is — the glossary has 265 characters before the size rule's early warning (measured:
-  `bash scripts/check-instruction-size.sh` reports `headroom=265`); rejected: an entry per new concept,
-  which that room cannot hold.
+- Options matched against git's own list, settings read through git's own lookup — rejected: a list of
+  the spellings each refusal reads, which every review found incomplete; rejected: judging git's low-level
+  remote writes, gh's general API call, its merge endpoint included, and gh's repo sync, which the
+  requirements leave as known routes.
+- One glossary entry, "REPL", covering the off switch; the session-start check is accounted for by its
+  entry in the hook inventory, where the requirements put it; the launcher, the build and the pin are
+  described by what they are, and one a page names as a term gets an entry, with room made in the glossary
+  (265 characters before the size rule's early warning, measured: `bash scripts/check-instruction-size.sh`
+  reports `headroom=265`); rejected: entries for those three as terms the pages then have to use.
 
 ## Risks
 
@@ -220,6 +236,9 @@ and the session-start entry in the installed inventory. The pages describing the
 - Where the row names a branch, the plugin's check on shell commands also guards the branch origin/HEAD
   names, and the REPL does not: in a clone whose origin/HEAD names another branch than the row, a commit
   on that branch is refused from the shell and runs in the REPL.
+- The REPL reads the row at the two places the approach names; the plugin's check on shell commands reads it
+  at the top of the folder the shell runs in, so a command pointing git at another checkout is judged
+  against different rows by the two.
 
 ## Open questions
 
