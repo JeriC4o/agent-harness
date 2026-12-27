@@ -29,24 +29,47 @@ settings' `env`. Every message saying the REPL is unavailable names the off swit
 **What the REPL refuses of version control and posting.** The prototype's rule, `deny_reason` in
 `prototypes/rust-repl/src/policy.rs` on the prototype branch, refuses every push and every command that
 posts to a pull request or an issue, and reads only the first word as the program and the second as the
-subcommand. The rules are rewritten to refuse four acts and let every other push and posting run:
+subcommand. The rules are rewritten to refuse five acts and let every other push and posting run:
 
-- a commit on the default branch, judged by the branch checked out; and a push whose target is the default
-  branch — each branch it names or, when it names none, the branch git itself says the current one pushes
-  to. A push of another branch, or of a tag, runs from any branch;
+- a commit on the default branch, judged by the branch checked out; and a push that names the default
+  branch among the branches it updates, in any spelling git reads as that branch — `heads/main` updated
+  `main` as `main` did, measured with git 2.55.0. A push naming only other branches, or tags, runs from
+  any branch;
+- a push that does not name every branch and tag it updates, in every permission mode, auto mode
+  included: one naming no branch, bare or with the remote alone; one taking every branch, every tag or a
+  mirror; one giving a pattern or git's matching form `:`; one giving the branch checked out as `HEAD` or
+  `@`. Its reason says such a push is made only with the person's permission; the REPL cannot see that
+  permission, so it runs none, and a permitted one is made outside it;
 - a commit or a push that skips the repository's own hooks: `--no-verify`, `-n` on a commit, or a hooks
   folder set for that one command;
-- a commit message carrying a co-author trailer, given on the command line, in the file it names, or on
-  the input the REPL passes it;
+- a commit message carrying a co-author trailer: in the message given on the command line, in the file it
+  names or on the input the REPL passes it; added by `--trailer`, under that name or under a name or
+  separator git's configuration maps to it; or kept from a commit the command reuses, by `-C`, `-c`,
+  `--amend` or a fixup that keeps its message;
 - merging a pull request: `gh pr merge`, and gh's general API call aimed at the merge endpoint or at a
   merge mutation.
 
+**Git's settings that redirect a push that names its branches** make it one that does not name what it
+updates, refused as such unless the command names each destination, as `feat:feat`, or switches the
+setting off. Measured with git 2.55.0 in a throwaway repository, from a feature branch: under a configured
+push mapping (`remote.<name>.push`), or under `push.default=upstream` with the branch's upstream on `main`,
+a push naming `feat` alone updated `main`; `push.followTags` added a tag the push did not name; and
+`submodule.recurse` made the push run a push in each submodule. Nothing else measured changes what the
+rules judge: a mirror setting beside a named branch is refused by git itself, `--prune` beside named
+branches deleted nothing, the other `push.default` modes left a named branch where it was named, and a push
+address setting (`pushurl`, `pushInsteadOf`) changes the repository, not the branch. A template can bring a
+co-author trailer in only through an editor git starts: git refused a template left unedited and ignored
+it beside `-m` or `-F`, measured the same way.
+
 The subcommand is found after the global options, and git's and gh's own aliases are expanded as they would
-expand them. A commit means the commit command, as for the plugin's check on shell commands; other commands
-that write history on the default branch run, since a push to it is refused. Every lookup these rules make —
-the branch checked out, where a push goes, an alias, the project's `AGENTS.md` — is made in the repository
-the command itself would change: the folder it starts in, moved by `-C`, or the one `--git-dir`,
-`--work-tree`, `GIT_DIR` or `GIT_WORK_TREE` points at.
+expand them. A commit means the commit command, as for the plugin's check on shell commands. Other commands
+that write history on the local default branch run: what they write leaves the machine only by a push, and
+every push the rules judge that would update the default branch is refused, by the branch it names or for
+not naming what it updates. Every lookup these rules make — the branch checked out, a setting, an alias, a
+reused message, the project's `AGENTS.md` — is made in the repository the REPL can know the command
+changes: the folder the REPL starts it in, moved by env's or git's `-C`, or the one `--git-dir`,
+`--work-tree`, `GIT_DIR` or `GIT_WORK_TREE` points at, read with the command's own `-c` options and
+environment.
 
 **The default branch** is no name written into the code; the prototype's main, master and origin/HEAD go.
 It is the branch the `Default branch` row of the project's `AGENTS.md` names, read as the plugin's own
@@ -63,25 +86,30 @@ is git or gh begins a command the REPL judges — the first word, `/usr/bin/git`
 refused, starting nothing, when any of them is a refused act. env's options and the `NAME=value` words
 before git change the folder and the environment judged, as they change git's. What a person may not
 expect: a command that only carries such words, such as `echo git push origin main`, is refused as that
-push would be. The REPL reads only the command it starts. What that program goes on to start, by name or by
+push would be; a word git or gh takes as the value of one of its own options, as in `git -C vendor/git`,
+starts none. The REPL reads only the command it starts. What that program goes on to start, by name or by
 full path, is not judged — from a shell given a command string, an interpreter, a script, a git alias that
-runs a shell command — nor is a program that changes the repository or calls GitHub without git or gh. The
-plugin's checks on shell commands miss most of the same routes, and a full path besides; they catch only a
-commit or a push written out by name in the shell command's text after a space or a separator. This is the
-known limit the requirements record.
+runs a shell command — nor is a program that changes the repository or calls GitHub without git or gh. Nor
+is a launcher that runs git or gh in a folder of its own choosing, such as find's `-execdir` or nsenter's
+`--wd`:
+the REPL cannot know which repository that is, so it judges the folder it can know, and a commit such a
+launcher makes in a checkout of the default branch elsewhere runs; nor are words a launcher adds to the
+command itself, such as those xargs reads from its input. The plugin's checks on shell commands miss most
+of the same routes, and a full path besides; they catch only a commit or a push written out by name in the
+shell command's text after a space or a separator. This is the known limit the requirements record.
 
 **Asking first.** Claude Code approves the REPL as one tool, not command by command: once its tool is
-allowed, a push to another branch and the postings the REPL lets through run without Claude Code asking.
-Whether the agent asks the person first is its own rules and the permission mode, and the REPL cannot read
-the mode. What keeps the default branch safe is that a commit or push on it, and the merge, are refused.
-The README says so, and that Claude Code's rules for shell commands do not reach the commands the REPL
-starts.
+allowed, a push naming every branch and tag it updates, none of them the default, and the postings the REPL
+lets through run without Claude Code asking. Whether the agent asks the person first is its own rules and
+the permission mode, and the REPL cannot read the mode. What keeps the default branch safe is that a commit
+or push on it, a push that does not name what it updates, and the merge, are refused. The README says so,
+that a push not naming what it updates is made only with the person's permission in every mode, and that
+Claude Code's rules for shell commands do not reach the commands the REPL starts.
 
 **The tool description** keeps inviting the model to use the REPL in place of the shell. Its list of what
-is refused becomes exactly the requirements' list — the four acts above, a write outside the project or
-into its version-control folder, and a read of a file whose name marks it as holding credentials. It says
-that every other push and posting runs, and no longer sends the model to the shell for a step that must
-ask.
+is refused becomes exactly the requirements' list — the five acts above, with the reason a push not naming
+what it updates is refused, a write outside the project or into its version-control folder, and a read of a
+file whose name marks it as holding credentials. It says that every other push and posting runs.
 
 These changes reach the build, so repl-v0.3.0 is not pinned: a new build is published from this branch.
 
@@ -126,9 +154,11 @@ and the session-start entry in the installed inventory. The pages describing the
   the code, the project's own setting names it; rejected: main, master and origin/HEAD, as the prototype
   took them; rejected: the server running the plugin's own reader of that row, since the REPL runs none of
   the plugin's scripts, and a change to that script would change the REPL without a new build.
-- A push is judged by its target — rejected: by the branch checked out, as the plugin's check on shell
-  commands judges it, which refuses a push of another branch made from the default branch, one that must
-  run, and lets a push aimed at the default branch from another branch through.
+- A push is judged by the branches and tags it names — rejected: by the branch checked out, as the plugin's
+  check on shell commands judges it, which refuses a push of another branch made from the default branch,
+  one that must run, and lets a push naming the default branch from another branch through; rejected:
+  working out where git's settings send each push, a second copy of git's rules to keep in step with every
+  release of git, where a push whose command does not say what it updates is refused anyway.
 - The pin names a commit — a hand-written value must name a real commit whose sources match; rejected: a
   stored digest, which nothing ties to a build.
 - The pipeline's checks are outside the compared set — editing a check needs no release; rejected: the
@@ -146,14 +176,19 @@ and the session-start entry in the installed inventory. The pages describing the
 
 - A fix to the server or the launcher after the tag needs another build, pin and tag push: the tag is
   pushed only once the review of the finished change has approved every change to the server, the launcher
-  and the pipeline, with the build packed on macOS passing its checks; only the pin follows the tag, and it
-  is reviewed on its own before the branch is pushed.
+  and the pipeline, with the build packed on macOS passing its checks; only the pin follows the tag, with
+  the pin check joining the check list once there is a pin for it to pass, and both are reviewed on their
+  own before the branch is pushed.
 - The pipeline's definition sits under `.github/workflows/`, not in the REPL's own folder, where the
   requirements' list of that folder's contents puts it: GitHub starts a pipeline on a pushed tag only from
   there, and the requirements publish a build only through a pipeline started by a pushed tag.
-- A launcher that moves git into another folder by an option of its own, such as nsenter's `--wd`, is
-  judged in the folder the REPL gives it: the refusals catch ordinary commands, and such a move is a
-  deliberate detour, left to #234.
+- The refusal of a push on the default branch departs from the requirements' row on what the REPL refuses,
+  which calls it a refusal the plugin's check on shell commands shares: that check judges a push by the
+  branch checked out, the REPL by the branches the push names. From the default branch a push naming
+  another branch is refused from the shell and runs in the REPL; from another branch a push naming the
+  default branch runs from the shell and is refused in the REPL. The same row requires it, refusing no push
+  that names every branch and tag it updates when none is the default branch, as does the refusal
+  criterion, which lets such a push run.
 - `ai-docs/context.md`, this repository's project context page, loaded whole at every agent start, has 486
   characters before the early warning (measured with `wc -m`: 34,514 against 35,000): its rows are
   rewritten, not extended.
@@ -166,7 +201,8 @@ and the session-start entry in the installed inventory. The pages describing the
   or answers with no tools and the reason; at session start it fetches a missing build, asks the server
   whether the build is complete, and says what is missing.
 - The server — runs or resets the agent's scripts; refuses the listed actions before any program starts or
-  any file is touched; says, beside a commit or push it lets run, when no default branch is known.
+  any file is touched; tells the agent that a push not naming what it updates needs the person's
+  permission; says, beside a commit or push it lets run, when no default branch is known.
 - `repl/release.pin` — the build to fetch, its checksums, its commit.
 - The release pipeline — on a tag pushed after the review of the finished change, under the agent's own
   rules and Claude Code's permission mode: builds, checks, publishes, names the commit.
