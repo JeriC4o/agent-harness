@@ -18,6 +18,7 @@ import argparse
 import json
 import os
 import pathlib
+import select
 import shutil
 import subprocess
 import sys
@@ -57,6 +58,9 @@ class Server:
         self.ids += 1
         self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.ids, "method": method, "params": params}) + "\n")
         self.proc.stdin.flush()
+        # Above the 30 s call limit: a server wedged on its own input fails the run rather than hanging it.
+        if not select.select([self.proc.stdout], [], [], 60)[0]:
+            raise RuntimeError(f"no answer to {method} in 60 s")
         line = self.proc.stdout.readline()
         if not line:
             raise RuntimeError(f"the server closed its output (exit {self.proc.wait(5)})")
@@ -175,9 +179,9 @@ class Smoke:
         after = self.state(repos)
         self.check(f"refused, {name}", denied(text) and want in text and before == after, text)
 
-    def committed(self, name: str, argv: list, repo: pathlib.Path, note: bool = False) -> None:
+    def committed(self, name: str, argv: list, repo: pathlib.Path, note: bool = False, stdin=None) -> None:
         before = self.head(repo)
-        _, text = self.run(call(argv, repo))
+        _, text = self.run(call(argv, repo, stdin))
         moved = self.head(repo) != before
         self.check(f"runs, {name}", started(text) and moved and (("note: " in text) == note), text)
 
@@ -310,6 +314,15 @@ class Smoke:
         refused("a co-author trailer in an -F file", ["git", "commit", "--allow-empty", "-F", msg], TRAILER)
         refused("a co-author trailer on the input of -F -", ["git", "commit", "--allow-empty", "-F", "-"], TRAILER,
                 stdin=f"x\n\n{line}\n")
+        refused("a co-author trailer on the input of -F /dev/stdin", ["git", "commit", "--allow-empty", "-F", "/dev/stdin"],
+                TRAILER, stdin=f"x\n\n{line}\n")
+        self.committed("a commit on feat with its message on the input of -F /dev/stdin",
+                       ["git", "commit", "--allow-empty", "-F", "/dev/stdin"], proj, stdin="x\n")
+        fifo = tmp / "msg.fifo"
+        os.mkfifo(fifo)
+        refused("-F naming a FIFO, as unreadable", ["git", "commit", "--allow-empty", "-F", fifo], f"{fifo} could not be read")
+        err, text = self.run("1 + 1")
+        self.check("the server answers a call after -F named its own input and a FIFO", not err and "value:\n2" in text, text)
         refused("--trailer spelled out", ["git", "commit", *empty, "--trailer", "Co-authored-by=A <a@example.invalid>"],
                 TRAILER)
         refused("--trai, a prefix of --trailer", ["git", "commit", *empty, "--trai", line], TRAILER)
@@ -337,6 +350,9 @@ class Smoke:
         template.write_text(f"x\n\n{line}\n")
         refused("a template carrying the trailer under -t --no-edit --allow-empty-message",
                 ["git", "commit", "--allow-empty", "-t", template, "--no-edit", "--allow-empty-message"], TRAILER)
+        refused("a co-author trailer on the input of -t /dev/stdin under --no-edit --allow-empty-message",
+                ["git", "commit", "--allow-empty", "-t", "/dev/stdin", "--no-edit", "--allow-empty-message"], TRAILER,
+                stdin=f"x\n\n{line}\n")
         refused("commit.template carrying the trailer under --allow-empty-message",
                 ["git", "-c", f"commit.template={template}", "commit", "--allow-empty", "--no-edit", "--allow-empty-message"],
                 TRAILER)

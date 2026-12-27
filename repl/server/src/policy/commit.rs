@@ -31,6 +31,21 @@ fn starts_ci(s: &str, prefix: &str) -> bool {
     s.get(..prefix.len()).is_some_and(|h| h.eq_ignore_ascii_case(prefix))
 }
 
+/// The text git reads from a message file. The names of git's own input mean
+/// the input the REPL passes it: opened here they would read the server's own,
+/// the MCP pipe, and never return. Any other file is read only when it is a
+/// regular one, since a FIFO or a device can block the read for good.
+fn message_file(c: &Cand, judged: &Path, what: &str, f: &str) -> Result<String, String> {
+    if matches!(f, "-" | "/dev/stdin" | "/dev/fd/0" | "/proc/self/fd/0") {
+        return Ok(c.input.unwrap_or_default().to_string());
+    }
+    let path = judged.join(f);
+    let regular = std::fs::metadata(&path).is_ok_and(|m| m.is_file());
+    regular.then(|| std::fs::read_to_string(&path).ok()).flatten().ok_or_else(|| {
+        format!("{what} {f} could not be read as a regular file, so a Co-authored-by trailer in it cannot be ruled out")
+    })
+}
+
 /// Whether a --trailer value adds a co-author: by its token, or by a
 /// configured trailer whose name or key the token starts, as git matches them.
 fn coauthor_trailer(r: &Runner, value: &str) -> bool {
@@ -99,9 +114,10 @@ pub(super) fn judge_commit(c: &Cand, r: &Runner, judged: &Path, args: &[String],
         return Some(TRAILER.into());
     }
     for f in &files {
-        let text = if f == "-" { c.input.map(str::to_string) } else { std::fs::read_to_string(judged.join(f)).ok() };
-        if text.is_some_and(|t| coauthor_line(&t)) {
-            return Some(TRAILER.into());
+        match message_file(c, judged, "the message file", f) {
+            Ok(t) if coauthor_line(&t) => return Some(TRAILER.into()),
+            Ok(_) => {}
+            Err(why) => return Some(why),
         }
     }
     let own_message = !messages.is_empty() || !files.is_empty() || !reused.is_empty();
@@ -123,10 +139,12 @@ pub(super) fn judge_commit(c: &Cand, r: &Runner, judged: &Path, args: &[String],
     // The one case git commits a template unedited with no editor.
     if allow_empty && messages.is_empty() && files.is_empty() {
         let path = template.or_else(|| r.out(&["config", "--get", "--type=path", "commit.template"]));
-        if let Some(p) = path
-            && std::fs::read_to_string(judged.join(&p)).is_ok_and(|t| coauthor_line(&t))
-        {
-            return Some(format!("{TRAILER}: the template {p} carries one"));
+        if let Some(p) = path {
+            match message_file(c, judged, "the template", &p) {
+                Ok(t) if coauthor_line(&t) => return Some(format!("{TRAILER}: the template {p} carries one")),
+                Ok(_) => {}
+                Err(why) => return Some(why),
+            }
         }
     }
     if protected.unknown {
