@@ -186,12 +186,14 @@ has "  the enforcement surface was examined, though the refusal covers none of i
     "$OUT" "surface enforcement  examined-clean"
 has "  the verification surface was examined, though the refusal covers one file of it" \
     "$OUT" "surface verification examined-clean"
-hasg "  and the three surfaces deliberately out are NAMED with their size, not omitted" \
+hasg "  and the four surfaces deliberately out are NAMED with their size, not omitted" \
     "$OUT" "*surface plan-documents not-examined ([0-9]* files, excluded by design*"
 hasg "  the Learning Log among them" \
     "$OUT" "*surface learning-log not-examined ([0-9]* files, excluded by design*"
 hasg "  and the repository's own mechanics" \
     "$OUT" "*surface repository-mechanics not-examined ([0-9]* files, excluded by design*"
+hasg "  and the REPL's sources, pin and release pipeline" \
+    "$OUT" "*surface repl *not-examined ([0-9]* files, excluded by design*"
 
 printf '\n== leg 1: a reworded principle, and a removed one, read differently ==\n'
 fresh
@@ -286,7 +288,7 @@ root = sys.argv[1]
 out = subprocess.run(['git', '-C', root, 'ls-files', '-z'],
                      capture_output=True, check=True).stdout
 tracked = [p for p in out.decode('utf-8').split('\0') if p]
-# The surface rule and the three membership rules, spelled here INDEPENDENTLY of
+# The surface rule and the four membership rules, spelled here INDEPENDENTLY of
 # the payload: a leg that imported them would compare the payload against itself
 # and could not detect either one being wrong.
 PROFILE = ('AGENTS.md', 'CLAUDE.md', 'ai-docs/context.md')
@@ -307,6 +309,7 @@ RULES = {
                                        or p in ('.gitignore', 'README.md', 'LICENSE',
                                                 'ai-docs/fixtures/positional-references.baseline',
                                                 'ai-docs/fixtures/plan-convergence-planted.md')),
+    'repl': lambda p: p.startswith('repl/') or p == '.github/workflows/repl-release.yml',
 }
 none, many = [], []
 for p in tracked:
@@ -322,7 +325,7 @@ PY
 )
 check "  no surfaceless tracked file is claimed by NO exclusion" "${EXCL% *}" "0"
 check "  and none is claimed by MORE THAN ONE" "${EXCL#* }" "0"
-has "  the roster names all three with a reason" "$OUT" "surface repository-mechanics not-examined"
+has "  the roster names all four with a reason" "$OUT" "surface repository-mechanics not-examined"
 has "  including the plan documents" "$OUT" "surface plan-documents not-examined"
 has "  and the Learning Log" "$OUT" "surface learning-log not-examined"
 

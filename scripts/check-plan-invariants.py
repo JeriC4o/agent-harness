@@ -90,18 +90,18 @@ def norm(text):
 # ---------------------------------------------------------------------------
 # The corpus. Five surfaces, named exactly as the design's surface table names
 # them, so the selection is reproducible from that table rather than from a
-# file list. Three surfaces are deliberately OUT and are reported as
+# file list. Four surfaces are deliberately OUT and are reported as
 # not-examined, which is a distinct state from examined-and-clean.
 #
 # EACH EXCLUSION CARRIES A MEMBERSHIP RULE AND NOT ONLY A NAME, so the roster's
-# three lines partition the surfaceless tracked files instead of labelling three
+# four lines partition the surfaceless tracked files instead of labelling four
 # of them beside an unexamined remainder. Names alone is what let eight tracked
 # files sit in neither a surface nor an exclusion with the report silent on all
 # eight -- measured: a mandate appended to README.md gave a clean verdict with
 # README.md appearing nowhere in the output. Hence `unaccounted` on the verdict
 # line: a file outside both sets is a figure a reader can see.
 #
-# NONE OF THE THREE RULES IS A CATCH-ALL, deliberately. A final rule taking
+# NONE OF THE FOUR RULES IS A CATCH-ALL, deliberately. A final rule taking
 # whatever was left would hold `unaccounted` at zero by construction, which is
 # this approach's own false green wearing the shape of a measurement.
 # ---------------------------------------------------------------------------
@@ -127,6 +127,8 @@ EXCLUDED_SURFACES = (
     ('repository-mechanics', 'they configure or declare the repository, or are committed measurement data, so none of them states a rule a spec or a design is held to -- read by an agent in three cases, but never as instruction material',
      lambda p: (p.startswith(('.claude-plugin/', '.claude/', 'ai-docs/fixtures/loop-corpus/'))
                 or p in ('.gitignore', 'README.md', 'LICENSE', 'ai-docs/fixtures/positional-references.baseline', 'ai-docs/fixtures/plan-convergence-planted.md'))),
+    ('repl', "the REPL server's sources, its build pin and its release pipeline, none stating a rule a spec or a design is held to",
+     lambda p: p.startswith('repl/') or p == '.github/workflows/repl-release.yml'),
 )
 
 

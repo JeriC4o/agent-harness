@@ -112,6 +112,17 @@ check "shipped change, version bumped: fine" "$RC" "0"
 has   "  naming both versions" "$OUT" "1.0.0 -> 1.0.1"
 reset_c
 
+mkdir -p "${C}/repl"; printf '#!/bin/sh\n' > "${C}/repl/launch.sh"
+run origin/main
+check "a change under repl/, version unchanged: refused, the REPL ships with the plugin" "$RC" "1"
+has   "  naming the file" "$OUT" "repl/launch.sh"
+rm -rf "${C}/repl"
+mkdir -p "${C}/repl-notes"; printf 'x\n' > "${C}/repl-notes/a.md"
+run origin/main
+check "  a folder whose name only starts with repl does not ship" "$RC" "0"
+rm -rf "${C}/repl-notes"
+reset_c
+
 printf '\n== a file git does not track yet counts, unless git ignores it ==\n'
 mkdir -p "${C}/skills/new"; printf 'new\n' > "${C}/skills/new/SKILL.md"
 check "control: the only change is a new file, neither added nor ignored" "$(git -C "$C" status --porcelain --ignored)" \

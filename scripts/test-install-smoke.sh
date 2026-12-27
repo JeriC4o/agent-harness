@@ -195,6 +195,25 @@ else
   bad "the event list checks ${declared_events} distinct event(s) but hooks.json registers ${MANIFEST_EVENTS} -- a registered event missing from the list above leaves this gate green: $(jq -r '.hooks | keys | join(", ")' "${ROOT}/hooks/hooks.json")"
 fi
 
+# The REPL's server, read from the listing's MCP line, and its converse count from
+# the manifest, for the reason the event count above gives.
+SERVERS=(repl)
+servers_line=$(printf '%s\n' "$det" | grep -m1 'MCP servers (')
+for srv in "${SERVERS[@]}"; do
+  case " $servers_line " in *" $srv "*|*" $srv,"*) ok "MCP server: $srv" ;; *) bad "MCP server: $srv missing from [$servers_line]" ;; esac
+done
+MANIFEST_SERVERS=$(jq -r '.mcpServers // {} | keys | length' "${ROOT}/.claude-plugin/plugin.json" 2>/dev/null)
+declared_servers=$(printf '%s\n' "${SERVERS[@]}" | sort -u | wc -l | tr -d ' ')
+case "$MANIFEST_SERVERS" in
+  ''|*[!0-9]*) bad "could not read the server count from ${ROOT}/.claude-plugin/plugin.json" ;;
+  "$declared_servers") ok "the server list covers every server plugin.json declares (${MANIFEST_SERVERS})" ;;
+  *) bad "the server list checks ${declared_servers} distinct server(s) but plugin.json declares ${MANIFEST_SERVERS}: $(jq -r '.mcpServers | keys | join(", ")' "${ROOT}/.claude-plugin/plugin.json")" ;;
+esac
+case "$servers_line" in
+  *"MCP servers (${MANIFEST_SERVERS})"*) ok "the listing counts the servers plugin.json declares" ;;
+  *) bad "the listing counts the servers plugin.json declares -- got [$servers_line], want ${MANIFEST_SERVERS}" ;;
+esac
+
 # The loops above enumerate COMPONENTS; nothing above asserts that a FILE reached
 # the install. The gate's report mode refuses to run without these two -- it reads
 # them as the marker that a directory is a harness install -- so if either stopped
@@ -205,6 +224,16 @@ INSTALLED="${CLAUDE_CONFIG_DIR}/plugins/cache/${MARKET}/${NAME}/${VERSION}"
 for f in docs/agents-method.md .claude-plugin/plugin.json; do
   if [ -f "${INSTALLED}/${f}" ]; then ok "installed file: $f"; else bad "installed file: $f absent under ${INSTALLED}"; fi
 done
+
+# The listing names hook EVENTS, never their commands, so the REPL's session-start
+# check is read from the installed hooks file, and its launcher from the install.
+printf '\n== the REPL session-start check and its launcher are IN the install ==\n'
+prepare=$(jq -r '[.hooks.SessionStart[]? | .hooks[]? | .command | select(test("/repl/launch\\.sh --prepare$"))] | length' \
+  "${INSTALLED}/hooks/hooks.json" 2>/dev/null)
+if [ "$prepare" = 1 ]; then ok "a SessionStart hook runs repl/launch.sh --prepare"
+else bad "a SessionStart hook runs repl/launch.sh --prepare (found [${prepare}] in ${INSTALLED}/hooks/hooks.json)"; fi
+if [ -x "${INSTALLED}/repl/launch.sh" ]; then ok "installed file: repl/launch.sh, executable"
+else bad "installed file: repl/launch.sh absent or not executable under ${INSTALLED}"; fi
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

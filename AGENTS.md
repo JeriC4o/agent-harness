@@ -11,11 +11,12 @@
 
 ## Build & Test
 
-This repo ships instruction files and shell scripts; it has no compiler.
+This repo ships instruction files and shell scripts, and the REPL server's sources, which only its release
+pipeline compiles; the check list compiles nothing.
 
 | Placeholder | Meaning | This project |
 |---|---|---|
-| `%BUILD_CMD%` | Compile the changed module | n/a — no build step |
+| `%BUILD_CMD%` | Compile the changed module | n/a here — the REPL server's sources under `repl/server/` are built only by the release pipeline, `.github/workflows/repl-release.yml`; nothing in the check list builds |
 | `%TEST_CMD%` | Run the checks a touched path selects | `bash scripts/run-checks.sh --only <member>[,<member>…]` — members named as `--list` prints them; the selection comes from § Touched-scope selection below. A `<module-path>` argument is accepted, **ignored, and reported as ignored**: the selection is `--only`'s alone |
 | `%FULL_CHECK_CMD%` | Run the full check list, once, after review approves | `bash scripts/run-checks.sh` — the whole list below in one call |
 | `%FORMAT_CMD%` | Auto-format changed files | n/a |
@@ -89,7 +90,7 @@ is the same commands.
    `skills/task/scripts/test-check-fix-plan.sh`, `skills/task/scripts/test-check-fix-plan-report.sh`,
    `scripts/test-check-plan-invariants.sh`, `scripts/test-check-propagation-patterns.sh`,
    `scripts/test-check-spec-criteria.sh`, `scripts/test-check-release.sh`,
-   `scripts/test-check-plan-convergence.sh`, `scripts/test-check-plan-links.sh`,
+   `scripts/test-check-plan-convergence.sh`, `scripts/test-check-plan-links.sh`, `scripts/test-check-repl-pin.sh`,
    `scripts/test-hook-behaviour.sh`, `scripts/test-default-branch-hooks.sh`,
    `scripts/test-run-checks.sh`, `scripts/test-check-method-purity.sh`,
    `scripts/test-check-instruction-size.sh`, `scripts/test-check-vocabulary.sh`.
@@ -124,7 +125,7 @@ is the same commands.
    input, a template that moved, an empty extraction, an unreadable corpus file and an untracked payload
    all take that branch rather than reading as agreement. Its verdict line carries the principle,
    element, surface, page, unaccounted and finding counts, followed by a roster marking each
-   surface examined-clean, examined-with-findings or not-examined and naming the three excluded by design
+   surface examined-clean, examined-with-findings or not-examined and naming the four excluded by design
    with their reason, so a run that silently examined fewer surfaces or fewer pages than the corpus holds
    is distinguishable from a clean one: **read those counts and that roster, not only the exit status.**
    `unaccounted` reads the other way from the four measurement figures beside it — those should be large
@@ -233,6 +234,7 @@ at that heading.
 | `scripts/full-history.sh` | `scripts/test-plan-freeze.sh`, `scripts/test-checklist-ledger.sh`, `scripts/test-check-release.sh` |
 | `scripts/ref-current.sh`, `hooks/lib/default-branch.sh` | `scripts/test-check-release.sh` |
 | `scripts/ref-current.sh` — the freeze lookup asks it which remote a fetch names | `scripts/test-plan-freeze.sh`, `scripts/test-checklist-ledger.sh` |
+| `scripts/ref-current.sh`, `scripts/full-history.sh` — the REPL pin check names its fetch through one and reads history through the other | `scripts/test-check-repl-pin.sh` |
 | `skills/improve/SKILL.md`, `hooks/lib/default-branch.sh` | `scripts/test-fold.sh` |
 | `hooks/lib/default-branch.sh` — branch protection and the diff-range guard call it | `scripts/test-hook-behaviour.sh`, `scripts/test-default-branch-hooks.sh` |
 | `.claude/settings.json`, `templates/project/.claude/settings.json` | `scripts/test-hook-behaviour.sh` |

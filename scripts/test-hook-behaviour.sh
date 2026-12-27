@@ -163,7 +163,7 @@ jq -r '.hooks | to_entries[] | .key as $ev | .value[] | (.matcher // "-") as $m
        | .hooks | to_entries[] | [$ev, $m, (.key|tostring)] | @tsv' "$HOOKS" > "${WORK}/keys.tsv"
 TOTAL=$(wc -l < "${WORK}/keys.tsv" | tr -d ' ')
 DISTINCT=$(sort -u "${WORK}/keys.tsv" | wc -l | tr -d ' ')
-check "every hook command has a triple" "$TOTAL" "32"
+check "every hook command has a triple" "$TOTAL" "33"
 check "the ${TOTAL} triples are distinct" "$DISTINCT" "$TOTAL"
 SM_DISTINCT=$(jq -r '.hooks[][] | .hooks[] | .statusMessage // "<none>"' "$HOOKS" | sort -u | wc -l | tr -d ' ')
 [ "$SM_DISTINCT" -lt "$TOTAL" ] \
@@ -186,7 +186,9 @@ SM_DISTINCT=$(jq -r '.hooks[][] | .hooks[] | .statusMessage // "<none>"' "$HOOKS
 #         hookEventName is the event, sys = systemMessage in one object carrying
 #         nothing that continues a turn, ask = an `ask` whose own reason opens
 #         with the marker and whose additionalContext opens with ASK_CONTEXT,
-#         none = an accepted non-emitter proved behaviourally below.
+#         none = an accepted non-emitter proved behaviourally below,
+#         off = silent with the REPL's off switch set, and a systemMessage opening
+#         with the marker once it is unset, so the silence is the switch's.
 # ---------------------------------------------------------------------------
 TABLE='SessionStart|-|0|session|jq|REQUIRED SESSION START: read
 SessionStart|startup|clear|compact|0|glossary_piece|jq|Glossary of the harness, part 1 of
@@ -194,6 +196,7 @@ SessionStart|startup|clear|compact|1|glossary_piece|jq|Glossary of the harness, 
 SessionStart|startup|clear|compact|2|glossary_piece|jq|Glossary of the harness, part 3 of
 SessionStart|startup|clear|compact|3|glossary_piece|jq|Glossary of the harness, part 4 of
 SessionStart|startup|clear|compact|4|glossary_piece|jq|Glossary of the harness, part 5 of
+SessionStart|startup|resume|fork|0|repl_prepare|off|The harness plugin'\''s REPL is not available in this session
 PreToolUse|Agent|0|glossary_brief|brief|The harness glossary follows.
 PreToolUse|Bash|0|commit_on_default|err|BLOCKED: git commit/push on
 PreToolUse|Bash|1|commit_dirty_learnings|ctx|[auto-stage-learnings]
@@ -251,7 +254,7 @@ ledger_rows(){ if [ -f "${LEDGER}/$1.jsonl" ]; then wc -l < "${LEDGER}/$1.jsonl"
 payload_for(){ # <trigger-id>  -> prints the payload, and may prepare fixture state
   case "$1" in
     session) printf '%s' '{"hook_event_name":"SessionStart","session_id":"s0"}' ;;
-    glossary_piece) printf '%s' '{"hook_event_name":"SessionStart","session_id":"s0","source":"startup"}' ;;
+    glossary_piece|repl_prepare) printf '%s' '{"hook_event_name":"SessionStart","session_id":"s0","source":"startup"}' ;;
     glossary_brief)
       jq -nc --arg p "$ROOT/agents/design.md" \
         '{tool_name:"Agent", tool_input:{subagent_type:"general-purpose", description:"d", prompt:("Read " + $p)}}' ;;
@@ -400,6 +403,8 @@ while IFS= read -r row; do
   case "$trig" in glossary_*) RUN_ENV="$RUN_ENV HARNESS_GLOSSARY_PAGE=\"$GLOSSARY_FIXTURE\"" ;; esac
   # The model is a stub that finds nothing, so no real model is called and the names alone refuse.
   case "$trig" in plain_*) RUN_ENV="$RUN_ENV HARNESS_GLOSSARY_PAGE=\"$PLAIN_FIXTURE\" PATH=\"$WORK/plain-bin:\$PATH\"" ;; esac
+  # The switch keeps the run silent and off the network; the data folder keeps it out of the person's cache.
+  case "$trig" in repl_*) RUN_ENV="$RUN_ENV CLAUDE_PLUGIN_DATA=\"$WORK/repl-data\" HARNESS_REPL_OFF=1" ;; esac
   rows_before=$(ledger_rows s-result)
   run_hook "$ev" "$matcher" "$idx" "$pay" || continue
 
@@ -445,6 +450,15 @@ while IFS= read -r row; do
         "Read "*"$marker"*) ok "${key}: the rewritten brief keeps the original and carries its marker" ;;
         *) bad "${key}: rewritten brief [${ctx:0:120}] lacks [${marker}]" ;;
       esac ;;
+    off)
+      check "${key}: silent with the off switch set" "$(( $(wc -c < "$OUT") + $(wc -c < "$ERR") ))" "0"
+      check "${key}: and nothing made in the plugin's data folder" "$(ls -A "$WORK/repl-data" 2>/dev/null | wc -l | tr -d ' ')" "0"
+      # A release address that resolves nowhere makes the unset run fail its download without the network.
+      RUN_ENV="CLAUDE_PLUGIN_ROOT=\"$ROOT\" CLAUDE_PROJECT_DIR=\"$PROJ\" CLAUDE_PLUGIN_DATA=\"$WORK/repl-data\" REPL_RELEASE_BASE=file:///nonexistent env -u HARNESS_REPL_OFF"
+      run_hook "$ev" "$matcher" "$idx" "$pay" || continue
+      if one_object "${key}"; then
+        prefixed "${key}: unset, its systemMessage carries the marker" "$(jq -r '.systemMessage // empty' "$OUT")" "$marker"
+      fi ;;
     none)
       emitted=$(( $(wc -c < "$OUT") + $(wc -c < "$ERR") ))
       rows_after=$(ledger_rows s-result)
@@ -476,7 +490,7 @@ printf '\n== AC15a: the markers are pairwise disjoint over the distinguishable c
 MARKERS=$(printf '%s\n' "$TABLE" | awk -F'|' '{print $NF}' | grep -v '^$')
 MARKERS=$(printf '%s\n%s\n%s' "$MARKERS" "$ASK_CONTEXT" "$BP_NOTICE" | sort -u)
 MCOUNT=$(printf '%s\n' "$MARKERS" | wc -l | tr -d ' ')
-check "distinct marker strings in the table" "$MCOUNT" "31"
+check "distinct marker strings in the table" "$MCOUNT" "32"
 clash=0
 while IFS= read -r a; do
   while IFS= read -r b; do
