@@ -5,7 +5,6 @@ mod engine;
 mod natives;
 mod policy;
 mod prepare;
-mod sandbox;
 
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
@@ -34,9 +33,19 @@ In scope (nothing else is):
 Combine results in TypeScript (filter, map, regex) instead of piping into grep, sed or awk.
 Every program started is listed in the result with its exit code, whatever the script did with it.
 
-Not allowed here, with the reason in the error: git push, a commit on the default branch, --no-verify,
-a Co-Authored-By trailer, gh pr/issue posting commands, writing outside the project or into .git,
-reading files that may hold credentials. Use the Bash tool where a step must ask the user.";
+Not allowed here, refused with the reason in the error:
+- a commit or a push on the default branch;
+- a push that does not name every branch and tag it updates: one naming no branch, pushing every branch, every
+  tag or a mirror, giving a pattern or HEAD, or leaving its branches to git's settings. Such a push is made only
+  with the person's permission, in every permission mode, auto mode included: ask the person, and a permitted
+  one is made outside the REPL;
+- a commit or a push that skips the repository's own hooks;
+- a commit message carrying a Co-authored-by trailer;
+- merging a pull request;
+- writing outside the project or into its .git folder;
+- reading a file whose name marks it as holding credentials.
+Every other push runs, as does every other gh pr and gh issue command: opening, editing, commenting on,
+reviewing, closing and reopening a pull request or an issue.";
 
 fn tools() -> Value {
     json!({ "tools": [
@@ -129,9 +138,8 @@ fn setup() -> Result<Setup, String> {
     let tsc = std::env::var("REPL_TSC").map(PathBuf::from).unwrap_or_else(|_| {
         std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("tsc"))).unwrap_or_else(|| PathBuf::from("tsc"))
     });
-    // A folder the server makes for itself is removed when it exits; the
-    // sandboxed copy learns that through HARNESS_REPL_OWN_WORK.
-    let own_work = std::env::var("REPL_WORK_DIR").is_err() || std::env::var("HARNESS_REPL_OWN_WORK").as_deref() == Ok("1");
+    // A folder the server makes for itself is removed when it exits.
+    let own_work = std::env::var("REPL_WORK_DIR").is_err();
     let work = std::env::var("REPL_WORK_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir().join(format!("harness-repl-{}", std::process::id())));
@@ -147,30 +155,14 @@ fn setup() -> Result<Setup, String> {
     Ok(Setup { root, tsc, work, own_work })
 }
 
-/// `harness-repl --check`: whether the server could start here, for the
-/// plugin's session-start script. Prints nothing and exits 0 when ready;
-/// prints one line per warning and exits 0 when it runs with a weakness;
-/// prints the reason and the cure and exits 1 when it cannot run.
+/// `harness-repl --check`, for the plugin's session-start script: prints
+/// nothing and exits 0 when the build is complete, else prints what is
+/// missing and exits 1.
 fn check() -> i32 {
-    let s = match setup() {
-        Ok(s) => s,
-        Err(e) => {
-            println!("{e}");
-            return 1;
-        }
-    };
-    let r = if std::env::var("REPL_NO_SANDBOX").as_deref() == Ok("1") {
-        Ok(vec!["REPL_NO_SANDBOX=1 is set, so programs the REPL starts run without the sandbox".to_string()])
-    } else {
-        sandbox::readiness(&s.root, &s.work, &[s.tsc.clone()])
-    };
-    if s.own_work {
-        let _ = std::fs::remove_dir_all(&s.work);
-    }
-    match r {
-        Ok(warnings) => {
-            for w in warnings {
-                println!("{w}");
+    match setup() {
+        Ok(s) => {
+            if s.own_work {
+                let _ = std::fs::remove_dir_all(&s.work);
             }
             0
         }
@@ -182,10 +174,6 @@ fn check() -> i32 {
 }
 
 fn main() {
-    // The sandbox's start-up probe: reaching this line inside it is the answer.
-    if std::env::var("HARNESS_REPL_PROBE").as_deref() == Ok("1") {
-        return;
-    }
     if std::env::args().nth(1).as_deref() == Some("--check") {
         std::process::exit(check());
     }
@@ -195,13 +183,6 @@ fn main() {
             let _ = std::fs::remove_dir_all(&s.work);
         }
     };
-    if std::env::var("REPL_NO_SANDBOX").as_deref() != Ok("1") {
-        // Returns only when already inside the sandbox.
-        if let Err(e) = sandbox::confine(&s.root, &s.work, s.own_work, &[s.tsc.clone()]) {
-            drop_work(&s);
-            unavailable(&e);
-        }
-    }
     let mut repl = match Repl::new(s.root.clone(), s.tsc.clone(), s.work.clone()) {
         Ok(r) => r,
         Err(e) => {

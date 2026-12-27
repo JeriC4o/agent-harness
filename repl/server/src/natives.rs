@@ -14,7 +14,7 @@ use globset::GlobBuilder;
 use rquickjs::function::Opt;
 use rquickjs::{Ctx, Exception, Function, Object, Result as JsResult};
 
-use crate::policy::deny_reason;
+use crate::policy::{Env, deny_reason};
 
 pub struct CmdRec {
     pub argv: Vec<String>,
@@ -22,6 +22,7 @@ pub struct CmdRec {
     pub exit_code: Option<i32>,
     pub ms: u128,
     pub denied: Option<String>,
+    pub note: Option<String>,
 }
 
 pub struct State {
@@ -97,10 +98,13 @@ impl State {
         let dir = dir.map(|d| self.abs(&d)).unwrap_or_else(|| self.cwd.clone());
         let shown = self.show(&dir);
         let joined = argv.join(" ");
-        if let Some(reason) = deny_reason(&argv, &dir) {
-            self.commands.push(CmdRec { argv, cwd: shown, exit_code: None, ms: 0, denied: Some(reason.clone()) });
+        let env: Env = std::env::vars_os().collect();
+        let judged = deny_reason(&argv, &dir, &env, stdin.as_deref(), &self.root);
+        if let Some(reason) = judged.refused {
+            self.commands.push(CmdRec { argv, cwd: shown, exit_code: None, ms: 0, denied: Some(reason.clone()), note: None });
             return Err(format!("`{joined}` was not run: {reason}"));
         }
+        let note = judged.note;
         let t0 = Instant::now();
         let child = Command::new(&argv[0])
             .args(&argv[1..])
@@ -113,7 +117,7 @@ impl State {
             Ok(c) => c,
             Err(e) => {
                 let why = format!("could not start: {e}");
-                self.commands.push(CmdRec { argv, cwd: shown, exit_code: None, ms: 0, denied: Some(why.clone()) });
+                self.commands.push(CmdRec { argv, cwd: shown, exit_code: None, ms: 0, denied: Some(why.clone()), note });
                 return Err(format!("`{joined}` {why}"));
             }
         };
@@ -150,11 +154,11 @@ impl State {
         let stderr = String::from_utf8_lossy(&err_t.join().unwrap_or_default()).to_string();
         let ms = t0.elapsed().as_millis();
         let Some(status) = status else {
-            self.commands.push(CmdRec { argv, cwd: shown, exit_code: None, ms, denied: Some("stopped at the time limit".into()) });
+            self.commands.push(CmdRec { argv, cwd: shown, exit_code: None, ms, denied: Some("stopped at the time limit".into()), note });
             return Err(self.timed_out());
         };
         let code = status.code().unwrap_or(-1);
-        self.commands.push(CmdRec { argv, cwd: shown, exit_code: Some(code), ms, denied: None });
+        self.commands.push(CmdRec { argv, cwd: shown, exit_code: Some(code), ms, denied: None, note });
         if check && code != 0 {
             let tail_src = if stderr.trim().is_empty() { &stdout } else { &stderr };
             let lines: Vec<&str> = tail_src.trim().lines().collect();

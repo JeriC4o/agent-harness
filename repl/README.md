@@ -22,24 +22,9 @@ the time limit — is checked in Rust ([`server/src/natives.rs`](server/src/nati
 [`server/src/prelude.js`](server/src/prelude.js) only parses templates and shapes results, so nothing a script changes
 in it can switch a rule off.
 
-The OS sandbox is still needed: QuickJS confines the script, not the programs `$` starts. The server applies
-it to itself ([`server/src/sandbox.rs`](server/src/sandbox.rs)): it re-runs itself inside the sandbox, and every program it
-starts inherits it. On macOS that is `sandbox-exec` with a Seatbelt profile, which every Mac has. On Linux it
-is bubblewrap (`bwrap`), which must be installed; without it the server starts with no tools and says why. The
-whole filesystem is read-only there, `/tmp` is private, and the server's and `tsc`'s folders stay visible.
-Writes go only into the project and the server's own work folder; `.env`, `.env.*` and `secrets.json` in
-the project cannot be written (on Linux, only those present when the server starts); `~/.ssh`, `~/.aws`,
-`~/.gnupg` and `~/.netrc` cannot be read. On Linux a program inside cannot create a nested user namespace
-(`--disable-userns`, bubblewrap 0.8.0 and later), from which it could lift those read-only mounts; with an
-older bubblewrap the session-start check says so and the server runs with that hole.
-
-**Ubuntu 24.04 and later** let only trusted programs build a user namespace with privileges in it, so
-bubblewrap fails there out of the box, and the server starts with no tools and says why. The one-time cure,
-the same one Claude Code's own sandbox needs on these systems, is an AppArmor profile for bubblewrap alone.
-
-**Network is not limited yet**: a list of allowed hosts needs a local proxy, which is a later step, and a
-sandbox test states the gap so it turns red when the proxy lands. `REPL_NO_SANDBOX=1` starts the server
-without the sandbox, for the control run only.
+There is no operating-system sandbox: QuickJS confines the script, not the programs `$` starts, and those
+run as programs started from the shell do. The REPL is not a security boundary; a sandbox over the whole
+agent is #234. **Network is not limited** (#229).
 
 ## Delivery
 

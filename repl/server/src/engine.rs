@@ -175,7 +175,11 @@ pub fn format_result(r: &RunResult) -> String {
                     (None, Some(code)) => format!("exit {code}, {} ms", c.ms),
                     (None, None) => "no exit code".into(),
                 };
-                format!("  {}  [{}]  → {what}", c.argv.join(" "), c.cwd)
+                let line = format!("  {}  [{}]  → {what}", c.argv.join(" "), c.cwd);
+                match &c.note {
+                    Some(n) => format!("{line}\n    note: {n}"),
+                    None => line,
+                }
             })
             .collect();
         out.push(format!("commands:\n{}", lines.join("\n")));
