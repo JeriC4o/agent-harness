@@ -151,7 +151,9 @@ flowchart LR
 
 The check that every tracked file is read or excluded by name gains an exclusion for the folder and the
 pipeline's definition; the release check counts the folder as shipped; the install check requires the server
-and the session-start entry in the installed inventory. The pages describing the plugin follow.
+in the installed plugin's listing, and the session-start entry in the installed file of automatic steps, with
+the launcher executable in the installed copy: the listing names the events automatic steps run on, not their
+commands. The pages describing the plugin follow.
 
 ## Key decisions
 
@@ -207,9 +209,11 @@ and the session-start entry in the installed inventory. The pages describing the
   default branch runs from the shell and is refused in the REPL. The same row requires it, refusing no push
   that names every branch and tag it updates when none is the default branch, as does the refusal
   criterion, which lets such a push run.
-- `ai-docs/context.md`, this repository's project context page, loaded whole at every agent start, has 486
-  characters before the early warning (measured with `wc -m`: 34,514 against 35,000): its rows are
-  rewritten, not extended.
+- `ai-docs/context.md`, this repository's project context page, loaded whole at every agent start, had 486
+  characters before the early warning (measured with `wc -m`: 34,514 against 35,000): it gains Layout rows
+  for the REPL's folder and its pipeline, and its rows on language, build, CI and the language profile grow
+  to say what the REPL adds, paid for by rewriting the `hooks/hooks.json` row without its counts, so the page
+  stays under the early warning.
 - The README's list of automatic steps blind to the REPL's calls goes stale when a hook is added; #232
   removes the gap.
 
