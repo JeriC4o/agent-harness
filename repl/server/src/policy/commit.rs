@@ -31,17 +31,21 @@ fn starts_ci(s: &str, prefix: &str) -> bool {
     s.get(..prefix.len()).is_some_and(|h| h.eq_ignore_ascii_case(prefix))
 }
 
-/// The text git reads from a message file. The names of git's own input mean
-/// the input the REPL passes it: opened here they would read the server's own,
-/// the MCP pipe, and never return. Any other file is read only when it is a
-/// regular one, since a FIFO or a device can block the read for good.
-fn message_file(c: &Cand, judged: &Path, what: &str, f: &str) -> Result<String, String> {
-    if matches!(f, "-" | "/dev/stdin" | "/dev/fd/0" | "/proc/self/fd/0") {
+/// The text git reads from a message file. `/dev/stdin` and its other names,
+/// and `-` for `-F` only, mean the input the REPL passes git: opened here they
+/// would read the server's own, the MCP pipe, and never return. A template
+/// named `-` is a file of that name, which git reads at the top of the work
+/// tree. Any other file is read only when it is a regular one, since a FIFO or
+/// a device can block the read for good.
+fn message_file(c: &Cand, r: &Runner, judged: &Path, what: &str, f: &str, dash_is_input: bool) -> Result<String, String> {
+    if matches!(f, "/dev/stdin" | "/dev/fd/0" | "/proc/self/fd/0") || (dash_is_input && f == "-") {
         return Ok(c.input.unwrap_or_default().to_string());
     }
-    let path = judged.join(f);
+    let top = if f == "-" { r.out(&["rev-parse", "--show-toplevel"]) } else { None };
+    let path = top.map_or_else(|| judged.join(f), |t| Path::new(&t).join(f));
     let regular = std::fs::metadata(&path).is_ok_and(|m| m.is_file());
-    regular.then(|| std::fs::read_to_string(&path).ok()).flatten().ok_or_else(|| {
+    let bytes = regular.then(|| std::fs::read(&path).ok()).flatten();
+    bytes.map(|b| String::from_utf8_lossy(&b).into_owned()).ok_or_else(|| {
         format!("{what} {f} could not be read as a regular file, so a Co-authored-by trailer in it cannot be ruled out")
     })
 }
@@ -114,7 +118,7 @@ pub(super) fn judge_commit(c: &Cand, r: &Runner, judged: &Path, args: &[String],
         return Some(TRAILER.into());
     }
     for f in &files {
-        match message_file(c, judged, "the message file", f) {
+        match message_file(c, r, judged, "the message file", f, true) {
             Ok(t) if coauthor_line(&t) => return Some(TRAILER.into()),
             Ok(_) => {}
             Err(why) => return Some(why),
@@ -140,7 +144,7 @@ pub(super) fn judge_commit(c: &Cand, r: &Runner, judged: &Path, args: &[String],
     if allow_empty && messages.is_empty() && files.is_empty() {
         let path = template.or_else(|| r.out(&["config", "--get", "--type=path", "commit.template"]));
         if let Some(p) = path {
-            match message_file(c, judged, "the template", &p) {
+            match message_file(c, r, judged, "the template", &p, false) {
                 Ok(t) if coauthor_line(&t) => return Some(format!("{TRAILER}: the template {p} carries one")),
                 Ok(_) => {}
                 Err(why) => return Some(why),

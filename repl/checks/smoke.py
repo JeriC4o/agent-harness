@@ -31,7 +31,7 @@ COMMIT_ON_MAIN = "a commit on the default branch (main)"
 PUSH_TO_MAIN = "a push to the default branch (main)"
 UNNAMED = "the person's permission"
 HOOKS = "skips the repository's own hooks"
-TRAILER = "Co-authored-by trailer"
+TRAILER = "not added unless the person asks"
 MERGE = "merging a pull request"
 
 
@@ -318,6 +318,10 @@ class Smoke:
                 TRAILER, stdin=f"x\n\n{line}\n")
         self.committed("a commit on feat with its message on the input of -F /dev/stdin",
                        ["git", "commit", "--allow-empty", "-F", "/dev/stdin"], proj, stdin="x\n")
+        latin1 = tmp / "latin1.txt"
+        latin1.write_bytes(b"caf\xe9 message\n")
+        self.committed("a commit on feat from an -F file that is not UTF-8", ["git", "commit", "--allow-empty", "-F", latin1],
+                       proj)
         fifo = tmp / "msg.fifo"
         os.mkfifo(fifo)
         refused("-F naming a FIFO, as unreadable", ["git", "commit", "--allow-empty", "-F", fifo], f"{fifo} could not be read")
@@ -353,9 +357,21 @@ class Smoke:
         refused("a co-author trailer on the input of -t /dev/stdin under --no-edit --allow-empty-message",
                 ["git", "commit", "--allow-empty", "-t", "/dev/stdin", "--no-edit", "--allow-empty-message"], TRAILER,
                 stdin=f"x\n\n{line}\n")
+        nested = proj / "nested"
+        nested.mkdir()
+        (proj / "-").write_text(f"x\n\n{line}\n")
+        refused("-t - from a subfolder, a template file named - at the top carrying the trailer, with the input plain",
+                ["git", "commit", "--allow-empty", "-t", "-", "--no-edit", "--allow-empty-message"], TRAILER, cwd=nested,
+                stdin="plain\n")
+        (proj / "-").unlink()
+        nested.rmdir()
         refused("commit.template carrying the trailer under --allow-empty-message",
                 ["git", "-c", f"commit.template={template}", "commit", "--allow-empty", "--no-edit", "--allow-empty-message"],
                 TRAILER)
+        plain_template = tmp / "plain-template.txt"
+        plain_template.write_text("x\n")
+        self.committed("a commit on feat from a template without the trailer under -t --no-edit --allow-empty-message",
+                       ["git", "commit", "--allow-empty", "-t", plain_template, "--no-edit", "--allow-empty-message"], proj)
 
         refused("gh pr merge", ["gh", "pr", "merge", "1"], MERGE)
         refused("gh -R o/r pr merge", ["gh", "-R", "o/r", "pr", "merge", "1"], MERGE)
