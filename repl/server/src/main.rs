@@ -130,13 +130,15 @@ struct Setup {
 }
 
 fn setup() -> Result<Setup, String> {
+    // A server started from a folder since removed has no current folder, so
+    // it is read only where a path needs it, and its absence is a reason.
+    let cwd = || std::env::current_dir().map_err(|e| format!("current folder: {e}"));
     // Claude Code tells a plugin's server the project through
     // CLAUDE_PROJECT_DIR; the working directory is not documented.
-    let root = std::env::var("REPL_ROOT")
-        .or_else(|_| std::env::var("CLAUDE_PROJECT_DIR"))
-        .or_else(|_| std::env::var("BUN_REPL_ROOT"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| std::env::current_dir().expect("cwd"));
+    let root = match std::env::var("REPL_ROOT").or_else(|_| std::env::var("CLAUDE_PROJECT_DIR")) {
+        Ok(r) => PathBuf::from(r),
+        Err(_) => cwd()?,
+    };
     let root = std::fs::canonicalize(&root).map_err(|e| format!("project folder {}: {e}", root.display()))?;
     let tsc = std::env::var("REPL_TSC").map(PathBuf::from).unwrap_or_else(|_| {
         std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("tsc"))).unwrap_or_else(|| PathBuf::from("tsc"))
@@ -147,8 +149,8 @@ fn setup() -> Result<Setup, String> {
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir().join(format!("harness-repl-{}", std::process::id())));
     // Relative paths in an MCP config are read against the server's cwd.
-    let cwd = std::env::current_dir().expect("cwd");
-    let (tsc, work) = (cwd.join(tsc), cwd.join(work));
+    let absolute = |p: PathBuf| if p.is_absolute() { Ok(p) } else { cwd().map(|d| d.join(p)) };
+    let (tsc, work) = (absolute(tsc)?, absolute(work)?);
     if !tsc.is_file() {
         return Err(format!("TypeScript's checker is missing at {}; the build is incomplete", tsc.display()));
     }

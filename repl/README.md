@@ -28,7 +28,8 @@ in Rust, so it ships as one build per platform. What a user should know before i
 The helpers (`$`, `run`, `read`, `write`, `edit`, `exists`, `glob`, `files`, `grep`, `log`, `cd`, `pwd`,
 `env`, `sleep`) have their types in [`server/src/api.d.ts`](server/src/api.d.ts). Every rule — which
 programs may start, which paths may be read or written, the time limit — is checked in Rust
-([`server/src/natives.rs`](server/src/natives.rs), [`server/src/policy.rs`](server/src/policy.rs));
+([`server/src/natives.rs`](server/src/natives.rs), [`server/src/policy.rs`](server/src/policy.rs) with the
+modules under [`server/src/policy/`](server/src/policy/));
 [`server/src/prelude.js`](server/src/prelude.js) only parses templates and shapes results, so nothing a
 script changes in it can switch a rule off.
 
@@ -134,7 +135,7 @@ runs them under Rosetta on an Apple silicon Mac.
 
 ## Releasing and pinning a build
 
-The plugin ships the launcher and the pin; the build itself is a GitHub release. A build is published only
+The plugin ships `launch.sh` and `release.pin`; the build itself is a GitHub release. A build is published only
 from a pushed tag, and only once every archive has passed both checks on its own platform.
 
 1. Raise `version` in [`server/Cargo.toml`](server/Cargo.toml), and commit it with the change.
@@ -147,7 +148,7 @@ from a pushed tag, and only once every archive has passed both checks on its own
    `repl-v<version>`), `REPL_SHA256_DARWIN_ARM64`, `REPL_SHA256_DARWIN_X64`, `REPL_SHA256_LINUX_X64` and
    `REPL_SHA256_LINUX_ARM64` from the published `.sha256` files, and `REPL_COMMIT`, the full id of the
    tagged commit.
-5. `bash scripts/check-repl-pin.sh` must be clean. It reads the pin as text, compares its version with
+5. `bash scripts/check-repl-pin.sh` must be clean. It reads `release.pin` as text, compares its version with
    `server/Cargo.toml`'s, and compares every file under `server/` and `launch.sh` with the pinned commit, so
    a change to either after the tag means another build, tag and pin. A change under `checks/` needs none.
 6. Raise the plugin's patch version in `.claude-plugin/plugin.json`, as for any shipped change.

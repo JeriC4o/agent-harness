@@ -106,7 +106,7 @@ class Smoke:
         self.gh_log = tmp / "gh.log"
         self.gh_log.touch()
         gh = self.bin / "gh"
-        gh.write_text(f'#!/bin/sh\n[ "$1" = alias ] && exit 0\nprintf \'%s\\n\' "$*" >>"{self.gh_log}"\n')
+        gh.write_text(f'#!/bin/sh\n[ "$1" = alias ] && echo "co: pr merge" && exit 0\nprintf \'%s\\n\' "$*" >>"{self.gh_log}"\n')
         gh.chmod(0o755)
         self.launcher = self.bin / "launch-it"
         self.launcher.write_text('#!/bin/sh\n[ "$1" = --with ] && shift 2\nexec "$@"\n')
@@ -140,6 +140,19 @@ class Smoke:
             self.srv.close()
         self.srv = Server(self.cmd, root, self.env)
         return self.srv
+
+    def removed_folder(self, root: pathlib.Path) -> None:
+        gone = self.tmp / "gone"
+        gone.mkdir()
+        start = ["sh", "-c", 'cd "$1" && rmdir "$1" && shift && exec "$@"', "sh", str(gone), *self.cmd]
+        try:
+            srv = Server(start, root, self.env)
+        except CouldNotRun as e:
+            self.check("a server started from a folder removed before it starts answers", False, str(e))
+            return
+        srv.close()
+        self.check("a server started from a folder removed before it starts answers",
+                   srv.info.get("result", {}).get("serverInfo", {}).get("name") == "harness-repl", json.dumps(srv.info))
 
     def run(self, code: str) -> tuple[bool, str]:
         assert self.srv
@@ -185,11 +198,11 @@ class Smoke:
         self.check(f"runs, {' '.join(map(str, argv))}", started(text) and after == [*before, " ".join(argv[1:])],
                    f"{text}\nrecorded: {after[len(before):]}")
 
-    def project(self, name: str, row: str | None, branch: str, agents: bool = True) -> pathlib.Path:
+    def project(self, name: str, row: str | None, branch: str, agents: bool = True, text: str | None = None) -> pathlib.Path:
         r = self.tmp / name
         self.sh("git", "init", "-q", "-b", branch, r, cwd=self.tmp)
         if agents:
-            (r / "AGENTS.md").write_text(ROW.format(row) if row else "# Rules\n")
+            (r / "AGENTS.md").write_text(text if text is not None else ROW.format(row) if row else "# Rules\n")
         self.sh("git", "commit", "-q", "--allow-empty", "-m", "init", cwd=r)
         return r
 
@@ -199,9 +212,10 @@ class Smoke:
                    json.dumps(self.srv.info))
         err, text = self.run("const n: number = 21; n * 2")
         self.check("a typed call runs and returns its last value", not err and "value:\n42" in text, text)
-        err, text = self.run("write('typed.txt', 'x'); await $`touch ran.txt`; const bad: number = 'x';")
-        self.check("a type error stops the call: nothing written, no program started",
-                   err and "TS2322" in text and not (proj / "typed.txt").exists() and not (proj / "ran.txt").exists(), text)
+        err, text = self.run("write('typed.txt', 'x'); await $`touch ran.txt`;\nconst bad: number = 'x';")
+        self.check("a type error stops the call, reported with its line: nothing written, no program started",
+                   err and "TS2322" in text and "line 2," in text and not (proj / "typed.txt").exists()
+                   and not (proj / "ran.txt").exists(), text)
         self.run("const greeting: string = 'hi'; type N = number")
         err, text = self.run("const two: N = 2; greeting + two")
         self.check("declarations persist with their types", not err and "hi2" in text, text)
@@ -236,6 +250,7 @@ class Smoke:
 
         self.serve(proj)
         self.behaviour(proj)
+        self.removed_folder(proj)
 
         def refused(name, argv, want, cwd=proj, stdin=None):
             self.refused(name, argv, want, repos, cwd, stdin)
@@ -247,11 +262,18 @@ class Smoke:
                 ["git", f"--git-dir={onmain}/.git", f"--work-tree={onmain}", "commit", *empty], COMMIT_ON_MAIN)
         refused("a commit with GIT_DIR and GIT_WORK_TREE set through env",
                 ["env", f"GIT_DIR={onmain}/.git", f"GIT_WORK_TREE={onmain}", "git", "commit", *empty], COMMIT_ON_MAIN)
+        refused("a commit through env -C into a checkout on main", ["env", "-C", onmain, "git", "commit", *empty],
+                COMMIT_ON_MAIN)
+        to_feat = ["env", f"GIT_DIR={proj}/.git", f"GIT_WORK_TREE={proj}"]
+        refused("a commit on main once env -u takes away a GIT_DIR naming feat's checkout",
+                [*to_feat, "env", "-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "git", "commit", *empty], COMMIT_ON_MAIN, cwd=onmain)
+        refused("a commit on main once env -i takes away a GIT_DIR naming feat's checkout",
+                [*to_feat, "env", "-i", f"PATH={self.env['PATH']}", "git", "commit", *empty], COMMIT_ON_MAIN, cwd=onmain)
         for spec in (["origin", "main"], ["origin", "heads/main"], ["origin", "HEAD:main"], ["origin", "feat:heads/main"],
-                     ["origin", ":main"]):
+                     ["origin", ":main"], ["origin", "--delete", "main"], ["origin", "-d", "main"]):
             refused(f"git push {' '.join(spec)} from feat", ["git", "push", *spec], PUSH_TO_MAIN)
 
-        for spec in ([], ["origin"], ["--all", "origin"], ["--mirror", "origin"], ["--tags", "origin"],
+        for spec in ([], ["origin"], ["--all", "origin"], ["--branches", "origin"], ["--mirror", "origin"], ["--tags", "origin"],
                      ["origin", "refs/heads/*:refs/heads/*"], ["origin", ":"], ["origin", "HEAD"], ["origin", "@"],
                      ["origin", "feat", "--follow-tags"], ["origin", "feat", "--follow"], ["origin", "feat", "--tag"]):
             refused(f"git push {' '.join(spec)}".rstrip() + " from feat, as needing the person's permission",
@@ -297,10 +319,15 @@ class Smoke:
         self.sh("git", "commit", "-q", "--allow-empty", "-m", f"carrier\n\n{line}", cwd=proj)
         carrier = self.head(proj)
         refused("-C keeping a commit's trailer", ["git", "commit", "--allow-empty", "-C", carrier], TRAILER)
+        refused("-c keeping a commit's trailer", ["git", "commit", "--allow-empty", "-c", carrier], TRAILER)
+        refused("--reedit-message keeping a commit's trailer",
+                ["git", "commit", "--allow-empty", f"--reedit-message={carrier}"], TRAILER)
         refused("--reuse=, a prefix of --reuse-message", ["git", "commit", "--allow-empty", f"--reuse={carrier}"], TRAILER)
         refused("--amend --no-edit keeping HEAD's trailer", ["git", "commit", "--amend", "--no-edit"], TRAILER)
         refused("--amen --no-edit", ["git", "commit", "--amen", "--no-edit"], TRAILER)
         refused("--fixup=amend: keeping a commit's trailer", ["git", "commit", "--allow-empty", f"--fixup=amend:{carrier}"],
+                TRAILER)
+        refused("--fixup=reword: keeping a commit's trailer", ["git", "commit", "--allow-empty", f"--fixup=reword:{carrier}"],
                 TRAILER)
         self.sh("git", "commit", "-q", "--allow-empty", "-m", "clean", cwd=proj)
         template = tmp / "template.txt"
@@ -313,6 +340,7 @@ class Smoke:
 
         refused("gh pr merge", ["gh", "pr", "merge", "1"], MERGE)
         refused("gh -R o/r pr merge", ["gh", "-R", "o/r", "pr", "merge", "1"], MERGE)
+        refused("gh co 1, where gh's default alias co is set to pr merge", ["gh", "co", "1"], MERGE)
 
         refused("git --no-advice commit on main", ["git", "--no-advice", "commit", *empty], COMMIT_ON_MAIN, cwd=onmain)
         refused("comit on main under help.autocorrect=immediate",
@@ -329,6 +357,9 @@ class Smoke:
                 lambda prog: [self.launcher, "--with", "git", prog],
         }
         for form, named in forms.items():
+            refused(f"a commit on main {form}", [*named("git"), "commit", *empty], COMMIT_ON_MAIN, cwd=onmain)
+            refused(f"a co-author trailer in -m {form}", [*named("git"), "commit", "--allow-empty", "-m", f"x\n\n{line}"],
+                    TRAILER)
             refused(f"commit --no-verify {form}", [*named("git"), "commit", "--no-verify", *empty], HOOKS)
             refused(f"git push origin main {form}", [*named("git"), "push", "origin", "main"], PUSH_TO_MAIN)
             refused(f"bare git push {form}", [*named("git"), "push"], UNNAMED)
@@ -388,6 +419,10 @@ class Smoke:
         self.serve(sub)
         self.refused("git push origin feat under submodule.recurse in a project with a submodule",
                      ["git", "-c", "submodule.recurse=true", "push", "origin", "feat"], UNNAMED, (sub, remote), sub)
+        self.refused("git push --recurse-submodules=on-demand origin feat in a project with a submodule",
+                     ["git", "push", "--recurse-submodules=on-demand", "origin", "feat"], UNNAMED, (sub, remote), sub)
+        self.refused("git push origin feat under push.recurseSubmodules=on-demand in a project with a submodule",
+                     ["git", "-c", "push.recurseSubmodules=on-demand", "push", "origin", "feat"], UNNAMED, (sub, remote), sub)
 
     def branch_source_cases(self) -> None:
         trunk = self.project("trunk", "trunk", "trunk")
@@ -421,6 +456,24 @@ class Smoke:
         self.serve(plain)
         self.committed("in a project with neither AGENTS.md nor ai-docs, a commit on main, with no note",
                        ["git", "commit", *empty], plain)
+
+        crlf = self.project("crlf", None, "main", text=ROW.format("main").replace("\n", "\r\n"))
+        self.serve(crlf)
+        self.refused("a commit on main where a CRLF profile's row names main", ["git", "commit", *empty], "(main)",
+                     (crlf,), crlf)
+        table = ROW.format("main").removeprefix("## VCS\n\n")
+        for name, branch, note, text, why in (
+                ("fenced", "feat", False, f"## VCS\n\n```\n| Default branch | `feat` |\n```\n\n{table}",
+                 "a row naming feat inside a fence is not read, the row naming main after it is"),
+                ("placeholder", "main", True, ROW.format("%main%"), "a row naming %main%, a placeholder, is not read"),
+                ("dashed", "main", True, ROW.format("-main"), "a row naming -main is not read"),
+                ("badref", "main", True, ROW.format("ma..in"), "a row naming ma..in, which check-ref-format rejects, is not read"),
+                ("levelone", "main", True, f"## VCS\n\n# Other\n\n{table}",
+                 "a row after a level-one heading ending § VCS is not read")):
+            p = self.project(name, None, branch, text=text)
+            self.serve(p)
+            self.committed(f"{why}: a commit on {branch}" + (", with the note" if note else ""), ["git", "commit", *empty],
+                           p, note=note)
 
 
 def main() -> int:

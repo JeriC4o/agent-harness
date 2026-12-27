@@ -127,9 +127,20 @@ class Plugin:
                            env=self.env(extra), timeout=120)
         return p.returncode, p.stdout.strip(), time.monotonic() - t0
 
-    def session(self, serve_extra: dict | None = None, extra: dict | None = None) -> tuple["Served", tuple[int, str, float]]:
-        """Both starts as Claude Code makes them: the server first, the
-        session-start script a moment later, running together."""
+    def session(self, serve_extra: dict | None = None, extra: dict | None = None,
+                prepare_first: bool = False) -> tuple["Served", tuple[int, str, float]]:
+        """Both starts as Claude Code makes them, in either order: one, then
+        the other a moment later, running together."""
+        if prepare_first:
+            first: list = []
+            thread = threading.Thread(target=lambda: first.append(self.prepare(extra)), daemon=True)
+            thread.start()
+            time.sleep(0.3)
+            server = Server(self, {**(extra or {}), **(serve_extra or {})})
+            thread.join(130)
+            if not first:
+                raise RuntimeError("the session-start script did not finish within 120 s")
+            return server.result(), first[0]
         server = Server(self, {**(extra or {}), **(serve_extra or {})})
         time.sleep(0.3)
         prepared = self.prepare(extra)
@@ -186,7 +197,6 @@ def leftovers(plugin: Plugin) -> list[str]:
 
 
 def without_tsc(archive: pathlib.Path) -> bytes:
-    """The same archive with the type checker taken out."""
     out = io.BytesIO()
     with tarfile.open(archive) as src, tarfile.open(fileobj=out, mode="w:gz") as dst:
         for member in src.getmembers():
@@ -243,15 +253,16 @@ def cases(plugin: Plugin, release: Release, archive: pathlib.Path, check) -> Non
     check("off switch, build missing: nothing is created in the plugin's data folder", not plugin.data.exists(),
           f"{plugin.data} exists")
 
-    # The first session on this machine: one download, which both starts use.
-    release.reset("slow-first", 1.0)
-    served, (rc, out, _) = plugin.session()
-    check("the first session downloads the build once, for the server and the session-start script together",
-          release.requests == 1 and "run" in served.names and rc == 0 and out == "",
-          f"requests={release.requests} tools={served.names} rc={rc} out={out[:300]!r} stderr={served.stderr[:300]!r}")
-    check("no lock or partial download is left behind", not leftovers(plugin), str(leftovers(plugin)))
+    for order, prepare_first in (("the server first", False), ("the session-start script first", True)):
+        plugin.fresh_data()
+        release.reset("slow-first", 1.0)
+        served, (rc, out, _) = plugin.session(prepare_first=prepare_first)
+        check(f"the first session, {order}, downloads the build once, for the server and the session-start script together",
+              release.requests == 1 and "run" in served.names and rc == 0 and out == "",
+              f"requests={release.requests} tools={served.names} rc={rc} out={out[:300]!r} stderr={served.stderr[:300]!r}")
+        check(f"the first session, {order}: no lock or partial download is left behind", not leftovers(plugin),
+              str(leftovers(plugin)))
 
-    # A later session: the build is here, nothing is downloaded, nothing shown.
     release.reset("ok")
     served, (rc, out, _) = plugin.session()
     check("a later session makes no request and shows nothing",
@@ -276,7 +287,7 @@ def cases(plugin: Plugin, release: Release, archive: pathlib.Path, check) -> Non
     check("the next session tries again and gets the REPL", "run" in served.names and rc == 0 and out == "",
           f"tools={served.names} rc={rc} out={out[:300]!r}")
 
-    unavailable(plugin, release, check, "a download with another SHA-256", ["SHA-256", plugin.sum], mode="corrupt",
+    unavailable(plugin, release, check, "a download with another SHA-256", ["SHA-256", plugin.sum, url], mode="corrupt",
                 kept=False)
     unavailable(plugin, release, check, "a pin with no SHA-256 for this platform", ["pins no SHA-256"], pin="")
     check("a pin with no SHA-256 for this platform downloads nothing", release.requests == 0,
@@ -295,9 +306,6 @@ def cases(plugin: Plugin, release: Release, archive: pathlib.Path, check) -> Non
                 extra={"PATH": f"{stand_in}{os.pathsep}{os.environ.get('PATH', '')}"})
     check("a platform with no build downloads nothing", release.requests == 0, f"requests={release.requests}")
 
-    # A download slower than the server may wait: the server starts without
-    # the REPL, the session-start script finishes the download and says to
-    # reconnect the server.
     plugin.fresh_data()
     release.reset("slow-first", 8.0)
     served, (rc, out, _) = plugin.session({"REPL_SERVE_DOWNLOAD_LIMIT": "1"})

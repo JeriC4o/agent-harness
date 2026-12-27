@@ -1,0 +1,136 @@
+use std::path::Path;
+
+use super::branch::{NO_DEFAULT, Protected, current_branch};
+use super::words::{Item, parse_args};
+use super::{Cand, HOOKS_MOVED, Runner, hooks_moved, option_list};
+
+// Where git prints no option list of its own.
+const COMMIT_FALLBACK: &str = "--file= --message= --reedit-message= --reuse-message= --fixup= --squash= --trailer= \
+--template= --author= --date= --cleanup= --pathspec-from-file= --unified= --inter-hunk-context= --no-verify --verify \
+--amend --allow-empty-message --edit --no-edit";
+
+const COMMIT_SHORT: &[(char, &str)] = &[
+    ('m', "message"),
+    ('F', "file"),
+    ('C', "reuse-message"),
+    ('c', "reedit-message"),
+    ('t', "template"),
+    ('n', "no-verify"),
+    ('S', "gpg-sign"),
+    ('u', "untracked-files"),
+];
+
+fn coauthor_line(text: &str) -> bool {
+    text.lines().any(|l| {
+        let l = l.trim_start();
+        l.get(..14).is_some_and(|h| h.eq_ignore_ascii_case("co-authored-by")) && l[14..].trim_start().starts_with(':')
+    })
+}
+
+fn starts_ci(s: &str, prefix: &str) -> bool {
+    s.get(..prefix.len()).is_some_and(|h| h.eq_ignore_ascii_case(prefix))
+}
+
+/// Whether a --trailer value adds a co-author: by its token, or by a
+/// configured trailer whose name or key the token starts, as git matches them.
+fn coauthor_trailer(r: &Runner, value: &str) -> bool {
+    let seps = r.out(&["config", "--get", "trailer.separators"]).unwrap_or_default();
+    let cut = value.find(|ch: char| ch == '=' || ch == ':' || seps.contains(ch)).unwrap_or(value.len());
+    let token = value[..cut].trim();
+    if token.is_empty() {
+        return false;
+    }
+    if token.eq_ignore_ascii_case("co-authored-by") {
+        return true;
+    }
+    let Some(list) = r.out(&["config", "--get-regexp", r"^trailer\..*\.key$"]) else { return false };
+    list.lines().any(|line| {
+        let Some((var, key)) = line.split_once(' ') else { return false };
+        let name = var.strip_prefix("trailer.").and_then(|s| s.strip_suffix(".key")).unwrap_or("");
+        let key = key.trim().trim_end_matches(|ch: char| ch == ':' || seps.contains(ch)).trim_end();
+        key.eq_ignore_ascii_case("co-authored-by") && (starts_ci(name, token) || starts_ci(key, token))
+    })
+}
+
+pub(super) fn judge_commit(c: &Cand, r: &Runner, judged: &Path, args: &[String], note: &mut Option<String>) -> Option<String> {
+    let specs = option_list(r, "commit", COMMIT_FALLBACK);
+    let mut no_verify = false;
+    let mut amend = false;
+    let mut allow_empty = false;
+    let mut messages = Vec::new();
+    let mut files = Vec::new();
+    let mut reused = Vec::new();
+    let mut fixups = Vec::new();
+    let mut trailers = Vec::new();
+    let mut template = None;
+    for item in parse_args(args, &specs, "mFCct", "Su", COMMIT_SHORT) {
+        let Item::Opt(name, value) = item else { continue };
+        match (name.as_str(), value) {
+            ("no-verify", _) => no_verify = true,
+            ("amend", _) => amend = true,
+            ("allow-empty-message", _) => allow_empty = true,
+            ("message", Some(v)) => messages.push(v),
+            ("file", Some(v)) => files.push(v),
+            ("reuse-message" | "reedit-message", Some(v)) => reused.push(v),
+            ("fixup", Some(v)) => {
+                if let Some(rev) = v.strip_prefix("amend:").or_else(|| v.strip_prefix("reword:")) {
+                    fixups.push(rev.to_string());
+                }
+            }
+            ("trailer", Some(v)) => trailers.push(v),
+            ("template", Some(v)) => template = Some(v),
+            _ => {}
+        }
+    }
+    let protected = Protected::read(r, c.root);
+    if let Some(b) = current_branch(r)
+        && protected.has(&b)
+    {
+        return Some(format!("a commit on the default branch ({b}): create a branch first"));
+    }
+    if no_verify {
+        return Some("a commit with --no-verify or -n skips the repository's own hooks".into());
+    }
+    if hooks_moved(c, r, judged) {
+        return Some(format!("a commit whose {HOOKS_MOVED}"));
+    }
+    const TRAILER: &str = "a Co-authored-by trailer is not added unless the person asks";
+    if messages.iter().any(|m| coauthor_line(m)) || trailers.iter().any(|t| coauthor_trailer(r, t)) {
+        return Some(TRAILER.into());
+    }
+    for f in &files {
+        let text = if f == "-" { c.input.map(str::to_string) } else { std::fs::read_to_string(judged.join(f)).ok() };
+        if text.is_some_and(|t| coauthor_line(&t)) {
+            return Some(TRAILER.into());
+        }
+    }
+    let own_message = !messages.is_empty() || !files.is_empty() || !reused.is_empty();
+    if amend && !own_message {
+        reused.push("HEAD".into());
+    }
+    reused.extend(fixups);
+    for rev in &reused {
+        match r.out(&["log", "-1", "--format=%B", "--end-of-options", rev]) {
+            Some(m) if coauthor_line(&m) => return Some(format!("{TRAILER}: commit {rev}, whose message this commit keeps, carries one")),
+            Some(_) => {}
+            None => {
+                return Some(format!(
+                    "the message of commit {rev}, which this commit keeps, could not be read, so a Co-authored-by trailer in it cannot be ruled out"
+                ));
+            }
+        }
+    }
+    // The one case git commits a template unedited with no editor.
+    if allow_empty && messages.is_empty() && files.is_empty() {
+        let path = template.or_else(|| r.out(&["config", "--get", "--type=path", "commit.template"]));
+        if let Some(p) = path
+            && std::fs::read_to_string(judged.join(&p)).is_ok_and(|t| coauthor_line(&t))
+        {
+            return Some(format!("{TRAILER}: the template {p} carries one"));
+        }
+    }
+    if protected.unknown {
+        *note = Some(NO_DEFAULT.into());
+    }
+    None
+}

@@ -126,8 +126,8 @@ impl State {
                 let _ = pipe.write_all(text.as_bytes());
             });
         }
-        let mut out_pipe = child.stdout.take().unwrap();
-        let mut err_pipe = child.stderr.take().unwrap();
+        let mut out_pipe = child.stdout.take().expect("stdout is piped");
+        let mut err_pipe = child.stderr.take().expect("stderr is piped");
         let out_t = thread::spawn(move || {
             let mut s = Vec::new();
             let _ = out_pipe.read_to_end(&mut s);
