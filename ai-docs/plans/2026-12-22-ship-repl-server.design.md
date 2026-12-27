@@ -3,6 +3,7 @@
 **Ticket:** GH-164
 **Date:** 2026-12-27
 **Spec:** ai-docs/plans/2026-12-22-ship-repl-server.spec.md
+**Approved:** 1st approval, design review round 3, 2026-12-27
 
 ## Approach
 
