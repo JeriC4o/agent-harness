@@ -17,7 +17,13 @@ Names reserved by Claude Code's built-in tool set. Project-defined tool aliases 
 
 ## §1b — MCP servers (this project)
 
-**None configured.** There is no project `.mcp.json`, so the harness exposes no `mcp__<server>__<tool>` tools. When a project adds one, enumerate its servers here — an MCP server name is as reserved as an embedded tool name, and a project-defined skill MUST NOT shadow one.
+The plugin declares one server in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`, and there is no project `.mcp.json`:
+
+| Server | Tools | |
+|---|---|---|
+| `repl` | `run`, `reset` | started through `${CLAUDE_PLUGIN_ROOT}/repl/launch.sh`; what it is and what it refuses: [`README.md` § The REPL](${CLAUDE_PLUGIN_ROOT}/README.md#the-repl) |
+
+When a project adds a server, enumerate it here too — an MCP server name is as reserved as an embedded tool name, and a project-defined skill MUST NOT shadow one.
 
 ## §2a — Embedded Subagent types
 
@@ -101,6 +107,7 @@ and holds in every repo, which is why it carries no guard.
 |---|---|---|
 | SessionStart | rules-load reminder | [guarded] |
 | SessionStart(startup\|clear\|compact) | `glossary-context`, one registration per piece of the page | [guarded] |
+| SessionStart(startup\|resume\|fork) | `repl-prepare` | |
 | PreToolUse(Bash) | broad `find` / `grep -r` over `$HOME` blocker | |
 | PreToolUse(Bash) | `branch-protection` | [guarded] |
 | PreToolUse(Bash) | `auto-stage-learnings` | [guarded] |

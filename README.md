@@ -7,6 +7,99 @@ each project keeps its own context.
 Everything in the plugin is **tool-neutral**: git + GitHub for VCS and review, `%PLACEHOLDER%` tokens for
 the build, test, format and lint commands each project fills in.
 
+## The REPL
+
+The plugin adds an MCP server, `repl`, whose tool runs TypeScript the agent writes: type-checked before it
+runs, with its variables kept from one call to the next, starting programs with no shell in between. What a
+reader should know before installing:
+
+- **It is on for every user.** To switch it off, set `HARNESS_REPL_OFF` to `1` in the `env` section of
+  Claude Code's settings (`~/.claude/settings.json`, or `.claude/settings.json` in the project): the server
+  then connects with no tool, nothing is downloaded, and the session-start check says nothing.
+- **It is not a security boundary.** The programs it starts are not confined, as programs started from the
+  shell are not. Its refusals read only the command it starts, so a deliberate detour passes them — among
+  them a launcher that runs git or gh in a folder of its own choosing, git's low-level commands that write
+  to a remote, `gh api` and `gh repo sync`. A sandbox over the whole agent is
+  [#234](https://github.com/JeriC4o/agent-harness/issues/234).
+- **It works on macOS and Linux**, arm64 and x64 each. **It does not work on Windows.**
+- **The first session downloads a build**, about 13 MB, from the GitHub release the plugin pins, checks its
+  SHA-256 and keeps it in the plugin's data folder; later sessions make no request. When a session starts, a
+  check makes sure the build is there and complete: it prints nothing when it is, and otherwise says what is
+  missing, what cures it, and how to switch the REPL off.
+- **Programs started inside the REPL can reach the network**; limiting that is
+  [#229](https://github.com/JeriC4o/agent-harness/issues/229).
+- **Claude Code's file permission rules do not apply inside the REPL; its own limits do.** Its file
+  functions refuse a write outside the project or into its `.git` folder, and a read of a file whose name
+  marks it as holding credentials (`.env`, `.env.*`, `secrets.json`, `*.keys`, a path containing
+  `Secrets`). The programs it starts are not held to these limits.
+- **Its state is in `/mcp`**, where a server that started before its download finished is reconnected.
+
+### What it refuses of version control and posting
+
+Five acts are refused with their reason before any program starts:
+
+1. a commit on the default branch, judged by the branch checked out, and a push naming the default branch
+   among the branches it updates;
+2. a push that does not name every branch and tag it updates: one naming no branch, pushing every branch,
+   every tag or a mirror, giving a pattern or git's matching form `:`, or naming the branch checked out only
+   as `HEAD` or `@`. A push that names its branches counts as one of these when git's settings decide what
+   it updates: a push mapping for the remote (`remote.<name>.push`) or `push.default=upstream`, unless each
+   branch is named with its destination, as `feat:feat`; and `push.followTags`, `push.recurseSubmodules` or
+   `submodule.recurse`, unless switched off for the push. Such a push is refused in every permission mode,
+   auto mode included, and is made only with the person's permission, outside the REPL;
+3. a commit or a push that skips the repository's own hooks;
+4. a commit message carrying a `Co-authored-by` trailer;
+5. merging a pull request.
+
+The refusals judge git's and gh's everyday commands that commit, push or merge, in every spelling git and
+gh accept — an option shortened to a unique prefix, options before the subcommand, an alias — whether the
+program is named bare, by its full path or after a launcher such as `env`, `nice` or `timeout`. Every word
+naming git or gh is judged, so a command that only carries such words is too: `echo git push origin main`
+is refused as that push would be.
+
+**The default branch** is the one the `Default branch` row of the project's `AGENTS.md` § VCS names.
+Without that row: in a project the plugin does not manage — one with neither an `AGENTS.md` nor an
+`ai-docs/` folder — no branch is judged; elsewhere the branch `origin/HEAD` names is taken, and where there
+is none either, the commit or push runs and the answer says no default branch is known and how to name one.
+
+**Every other push and posting runs**: a push that names every branch and tag it updates, none of them the
+default branch, and opening, editing, commenting on, reviewing, closing and reopening a pull request or an
+issue.
+
+**Claude Code's permission rules for shell commands do not reach the commands the REPL starts.** Claude
+Code approves the REPL as one tool, not command by command: once its tool is allowed, such a push and those
+postings run without Claude Code asking. Whether the agent asks the person first is the agent's own rules
+and the permission mode. A push that does not name every branch and tag it updates is refused in every
+mode, auto mode included, and is made only with the person's permission. Among the commands the refusals
+judge, what keeps the default branch safe is that a commit or push on it, a push that does not name what it
+updates, and the merge are refused; against every route, the known ones included, a branch on the hosting
+service is kept by the service's own protection of it, where switched on.
+
+### The plugin's automatic steps the REPL's calls pass by
+
+The plugin's automatic steps on shell calls (`Bash`) and on file edits (`Edit|Write`, `Write|Edit`) in
+[`hooks/hooks.json`](hooks/hooks.json) do not act on the REPL's calls; the steps on every tool call, the
+loop detector's, do. [#232](https://github.com/JeriC4o/agent-harness/issues/232) closes the gap. Until then:
+
+| Automatic step | On a shell call or a file edit | In the REPL |
+|---|---|---|
+| `branch-protection` | refuses a commit or push on the default branch | refused on its own (act 1) |
+| `co-authored-by` | refuses a co-author trailer in a commit message | refused on its own (act 4) |
+| `plain-words`, a post | reads text for a person before a posting command runs | no counterpart: what the REPL posts to the review surface or the tracker is posted unread |
+| broad `find` / `grep -r` over `$HOME` | refuses the search | no counterpart |
+| `config-search-gate` | refuses a search whose file filter can match deployed configuration | no counterpart |
+| `diff-range-guard` | refuses a branch comparison that would come back empty | no counterpart |
+| `result-masking` | refuses a check's failure hidden behind another command | no counterpart |
+| `auto-stage-learnings` | reports Learning Log changes when a commit runs | no counterpart |
+| `gate-record` | records a check's run with the state of the files it ran on | no counterpart |
+| the plan-invariants guard | asks before some edits of the pages that make a plan section required | no counterpart |
+| `propagation-rule-reminder` | names the files that change together with the one edited | no counterpart |
+| `archive-protection-reminder` | says a new Learning Log entry comes back out while the log is off | no counterpart |
+| `learnings-append-check` | says the same after the edit | no counterpart |
+| `sh-syntax-check` | refuses a written shell script that no longer parses | no counterpart |
+
+How the REPL is built, released and pinned: [`repl/README.md`](repl/README.md).
+
 ## Install
 
 One-time, per machine:
@@ -264,7 +357,8 @@ current project — **per-project learning is a property of the addressing, not 
 skills/<name>/SKILL.md     the 9 workflows below
 agents/<name>.md           the 8 subagents
 rules/ast-index.md         code-search hierarchy, inherited verbatim by subagents
-hooks/hooks.json           32 hook entries running 28 distinct commands (hooks/lib/ holds the shared guard)
+hooks/hooks.json           the hook registrations (hooks/lib/ holds the shared guard)
+repl/                      the REPL server: launcher, build pin, sources and release checks
 scripts/                   utility scripts shared by more than one skill
 docs/
   agents-method.md         the method rule surface, read at session start
@@ -274,6 +368,7 @@ docs/
   templates/               canonical .progress.md and Learning Log entry formats
 templates/project/         what a consuming project gets scaffolded with
 ai-docs/                   this repo's own profile + plan/learning data
+.github/workflows/         the REPL's release pipeline
 ```
 
 ## Workflows
@@ -385,7 +480,7 @@ nobody — `/plugin marketplace update` will refresh the marketplace metadata, r
 old installed copy in place.
 
 **Bump the patch version in the same PR as any change to plugin-loaded content** — `skills/`, `agents/`,
-`rules/`, `hooks/`, `docs/`, `scripts/`, `templates/`. A change confined to `README.md` or `ai-docs/`
+`rules/`, `hooks/`, `docs/`, `scripts/`, `templates/`, `repl/`. A change confined to `README.md` or `ai-docs/`
 (this repo's own profile) does not ship to consumers and needs no bump.
 
 `scripts/check-release.sh` holds a branch to this. It reads what the branch changed from its fork point —
@@ -407,7 +502,8 @@ than through an install, so edits take effect without reinstalling. To exercise 
 claude --plugin-dir /Users/jc/projects/agent-harness
 ```
 
-There is no build. `bash scripts/run-checks.sh` runs the whole pre-commit check list in one call and
+The check list builds nothing; the REPL server is built only by its release pipeline
+([`repl/README.md`](repl/README.md)). `bash scripts/run-checks.sh` runs the whole pre-commit check list in one call and
 reports a verdict per member, counting a member that could not run apart from one that failed, and ends
 with findings over could-not-run over clean (exit 1, 2, 0); it derives the suite list from the tree and cross-checks it against the
 list `AGENTS.md` names — in both directions, for the test suites and for every structural check that

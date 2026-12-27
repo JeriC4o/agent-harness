@@ -295,10 +295,12 @@ in a branch name and a spec header, where a bare `#` does not belong. It maps on
 
 See [`ai-docs/context.md`](ai-docs/context.md) § Language profile. In short: Markdown instruction files
 plus POSIX shell, with nine non-shell payload files in three other languages — two `awk`, one `jq` and
-six `python3`; no compiled sources. Each is a SIBLING a `.sh` entry point loads, never an entry
+six `python3`. Each is a SIBLING a `.sh` entry point loads, never an entry
 point itself, so every caller still invokes a shell script. **The count in this sentence
 moves whenever a payload sibling is added**, and nothing derives it — the sibling list it summarises is on
-the profile page, and the two have already fallen out of step once.
+the profile page, and the two have already fallen out of step once. The REPL server's Rust sources under
+`repl/server/` are built only by the release pipeline, which runs the REPL's `.py` checks and its packer
+directly: they are outside the payload-sibling rule, and the check list neither builds nor runs them.
 
 ## Project-specific conventions
 
