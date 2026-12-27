@@ -114,7 +114,10 @@ fn serve(instructions: Option<&str>, tools: Value, mut call: impl FnMut(&str, &V
 /// after the cause is fixed; this way the next session tries again.
 fn unavailable(reason: &str) -> ! {
     eprintln!("harness-repl: {reason}");
-    let text = format!("The REPL is not available in this session: {reason}");
+    let text = format!(
+        "The REPL is not available in this session: {reason}. To switch the REPL off, set HARNESS_REPL_OFF to 1 in \
+         the env section of Claude Code's settings (~/.claude/settings.json, or .claude/settings.json in the project)."
+    );
     serve(Some(&text), json!({ "tools": [] }), |name, _| Err((-32602, format!("unknown tool {name}"))));
     std::process::exit(0);
 }
