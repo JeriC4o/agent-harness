@@ -57,9 +57,18 @@ spelling its program accepts: a long option by any unique prefix of its name, ag
 subcommand's options; short options alone, clustered or with the value attached. The subcommand is found
 after the global options; a word there the rules do not know is skipped, not taken as the end of the
 command. Aliases are expanded as git and gh expand them, and a misspelt subcommand git's autocorrection
-would run is refused. Settings, the hooks folder, a template and a reused message are read through git's
-own lookup, under the command's own options and environment. A commit means the commit command, as for
-the plugin's check on shell commands.
+would run is refused. Settings, the hooks folder, a template's name set in git's settings and a reused
+message are read through git's own lookup, under the command's own options and environment. The REPL reads
+a message file or a template itself: `-` as a message file, and `/dev/stdin` under any of its names, are
+the input the REPL passes git; a template named `-` is the file of that name at the top of the work tree,
+where git reads it; any other relative name is read from the folder git runs the command in; and a file
+that cannot be read as an ordinary file, such as a pipe or a missing file, refuses the commit, since a
+trailer in it cannot be ruled out. Git reads a relative name at the top of the work tree in two cases the
+REPL does not follow: a template set in git's settings, and a file named by a command run from outside the
+work tree through `--git-dir` and `--work-tree`. There the REPL reads another file than git does, or
+refuses one git commits; a trailer passes only when two files share the name and the one git reads
+carries it, a deliberate detour. A commit means the commit command, as for the plugin's check on shell
+commands.
 
 **Git's settings that redirect a push that names its branches** make it one that does not name what it
 updates. Measured with git 2.55.0 from a feature branch: under a push mapping (`remote.<name>.push`), or
