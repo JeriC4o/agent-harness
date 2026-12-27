@@ -217,12 +217,11 @@ off() {
 if ensure_build; then
   if ! said=$("$dir/harness-repl" --check </dev/null 2>&1); then
     off "$said"
-  fi
   # Claude Code starts this session's server a moment before this script.
-  if [ "$fetched" = 1 ] && t=$(cat "$served_without" 2>/dev/null) && [ "$t" -ge $((started - 2)) ] 2>/dev/null; then
+  elif [ "$fetched" = 1 ] && t=$(cat "$served_without" 2>/dev/null) && [ "$t" -ge $((started - 2)) ] 2>/dev/null; then
     rm -f "$served_without" 2>/dev/null || true
-    person="${person:+$person }The REPL server started before its download finished, so it runs without the REPL in this session: reconnect it from /mcp, or start a new session."
-    model="The plugin's REPL tool is missing in this session until the person reconnects the server from /mcp."
+    person="The REPL server started before its download finished, so it runs without the REPL in this session: reconnect it from /mcp, or start a new session. $switch_off"
+    model="The plugin's REPL tool is missing in this session until the person reconnects the server from /mcp. $switch_off"
   fi
 else
   off "$reason. The next session tries again"

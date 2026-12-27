@@ -4,25 +4,20 @@ them: launch.sh as the server's command and `launch.sh --prepare` as the
 session-start script, started together, against a local release server whose
 failures are planted.
 
-    python3 prepare_test.py dist/harness-repl-0.3.0-linux-x64.tar.gz [--sandbox SANDBOX]
+    python3 prepare_test.py dist/harness-repl-0.4.0-linux-x64.tar.gz [--arch x86_64]
 
---sandbox says what this machine's sandbox is expected to be:
-
-  ready      (default) the sandbox runs. Checks the first session, a session
-             with the build already here, a failed download, a wrong SHA-256,
-             a download slower than the server may wait, and a pin with no
-             SHA-256; prints the time the session-start script takes.
-  no-bwrap   Linux without bubblewrap.
-  apparmor   Linux whose AppArmor stops bubblewrap (Ubuntu 24.04 and later).
-  old-bwrap  Linux with a bubblewrap older than 0.8.0.
-
-In the last three the session-start script must name the cause and the cure,
-and the server must start anyway. Exits 0 when all pass, 1 when one fails.
+Checks the first session, a session with the build already here, the off
+switch with the build missing and with it present, and each way the REPL can be
+unavailable: no build for the platform, a pin with no SHA-256, a failed
+download, a wrong SHA-256, an archive that does not unpack, an incomplete build
+and a download slower than the server may wait. Prints the time the
+session-start script takes. Exits 0 when all pass, 1 when one fails.
 """
 
 import argparse
 import hashlib
 import http.server
+import io
 import json
 import os
 import pathlib
@@ -31,6 +26,7 @@ import shutil
 import statistics
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -40,6 +36,7 @@ INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "prepare_test", "version": "0"}}}
 LIST = {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
 INITIALIZED = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+SWITCH = "set HARNESS_REPL_OFF to 1 in the env section of Claude Code's settings"
 
 
 class Release:
@@ -47,22 +44,21 @@ class Release:
     corrupt (other bytes), slow-first (the first request waits `delay` s)."""
 
     def __init__(self, archive: pathlib.Path):
-        self.archive = archive
-        self.mode = "ok"
-        self.delay = 0.0
-        self.requests = 0
+        self.name = archive.name
+        self.archive = archive.read_bytes()
+        self.reset()
         release = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 release.requests += 1
                 first = release.requests == 1
-                if self.path != f"/rel/{release.archive.name}" or release.mode == "missing":
+                if self.path != f"/rel/{release.name}" or release.mode == "missing":
                     self.send_error(404)
                     return
                 if release.mode == "slow-first" and first:
                     time.sleep(release.delay)
-                body = release.archive.read_bytes()
+                body = release.body
                 if release.mode == "corrupt":
                     body = body[:-1] + bytes([body[-1] ^ 1])
                 self.send_response(200)
@@ -80,21 +76,23 @@ class Release:
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}/rel"
 
-    def reset(self, mode: str = "ok", delay: float = 0.0):
+    def reset(self, mode: str = "ok", delay: float = 0.0, body: bytes | None = None):
         self.mode, self.delay, self.requests = mode, delay, 0
+        self.body = self.archive if body is None else body
 
 
 class Plugin:
     """A copy of launch.sh with a release.pin for the archive under test, and
     a plugin data folder, as Claude Code gives them."""
 
-    def __init__(self, tmp: pathlib.Path, archive: pathlib.Path, release: Release):
+    def __init__(self, tmp: pathlib.Path, archive: pathlib.Path, release: Release, arch: str | None):
         m = re.fullmatch(r"harness-repl-(.+)-(darwin|linux)-(arm64|x64)\.tar\.gz", archive.name)
         if not m:
             raise SystemExit(f"prepare_test: {archive.name} is not a harness-repl archive")
         self.version, self.key = m[1], f"{m[2]}_{m[3]}".upper()
         self.name = archive.name.removesuffix(".tar.gz")
         self.sum = hashlib.sha256(archive.read_bytes()).hexdigest()
+        self.shell = (["arch", f"-{arch}"] if arch else []) + ["sh"]
         self.root = tmp / "plugin"
         self.root.mkdir()
         shutil.copy2(HERE.parent / "launch.sh", self.root / "launch.sh")
@@ -125,19 +123,16 @@ class Plugin:
 
     def prepare(self, extra: dict | None = None) -> tuple[int, str, float]:
         t0 = time.monotonic()
-        p = subprocess.run(["sh", str(self.root / "launch.sh"), "--prepare"], capture_output=True, text=True,
+        p = subprocess.run([*self.shell, str(self.root / "launch.sh"), "--prepare"], capture_output=True, text=True,
                            env=self.env(extra), timeout=120)
         return p.returncode, p.stdout.strip(), time.monotonic() - t0
 
-    def serve(self, extra: dict | None = None) -> "Server":
-        return Server(self, extra)
-
-    def session(self, serve_extra: dict | None = None) -> tuple["Served", tuple[int, str, float]]:
+    def session(self, serve_extra: dict | None = None, extra: dict | None = None) -> tuple["Served", tuple[int, str, float]]:
         """Both starts as Claude Code makes them: the server first, the
         session-start script a moment later, running together."""
-        server = self.serve(serve_extra)
+        server = Server(self, {**(extra or {}), **(serve_extra or {})})
         time.sleep(0.3)
-        prepared = self.prepare()
+        prepared = self.prepare(extra)
         return server.result(), prepared
 
 
@@ -150,7 +145,7 @@ class Served:
 
 class Server:
     def __init__(self, plugin: Plugin, extra: dict | None):
-        self.proc = subprocess.Popen(["sh", str(plugin.root / "launch.sh")], stdin=subprocess.PIPE,
+        self.proc = subprocess.Popen([*plugin.shell, str(plugin.root / "launch.sh")], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=plugin.env(extra))
         self.out: tuple[str, str] | None = None
         lines = "".join(json.dumps(m) + "\n" for m in (INIT, INITIALIZED, LIST))
@@ -190,8 +185,65 @@ def leftovers(plugin: Plugin) -> list[str]:
     return sorted(p.name for p in cache.iterdir() if p.name.startswith((".lock-", ".download.")))
 
 
-def ready_cases(plugin: Plugin, release: Release, check) -> None:
-    # 1. The first session on this machine: one download, which both starts use.
+def without_tsc(archive: pathlib.Path) -> bytes:
+    """The same archive with the type checker taken out."""
+    out = io.BytesIO()
+    with tarfile.open(archive) as src, tarfile.open(fileobj=out, mode="w:gz") as dst:
+        for member in src.getmembers():
+            if member.name.endswith("/tsc"):
+                continue
+            dst.addfile(member, src.extractfile(member) if member.isfile() else None)
+    return out.getvalue()
+
+
+def off_switch_cases(plugin: Plugin, release: Release, check, built: str) -> None:
+    # Missing, so that a launcher that went looking for the build would have something to say.
+    release.reset("missing")
+    off = {"HARNESS_REPL_OFF": "1"}
+    served, (rc, out, _) = plugin.session(extra=off)
+    check(f"off switch, build {built}: the server connects with no tools and no instructions",
+          served.names == [] and "instructions" not in served.init,
+          f"tools={served.names} init={json.dumps(served.init)[:300]}")
+    check(f"off switch, build {built}: the session-start script prints nothing", rc == 0 and out == "",
+          f"rc={rc} out={out[:300]!r}")
+    check(f"off switch, build {built}: no request reaches the release", release.requests == 0,
+          f"requests={release.requests}")
+
+
+def unavailable(plugin: Plugin, release: Release, check, label: str, words: list[str], *, mode: str = "ok",
+                body: bytes | None = None, pin: str | None = None, extra: dict | None = None,
+                kept: bool = True) -> str:
+    """One way the REPL is unavailable, planted on a fresh data folder: the
+    server still starts, with no tools, and the server, the person and the model
+    each get the reason and the off switch."""
+    plugin.fresh_data()
+    release.reset(mode, body=body)
+    if pin is not None:
+        plugin.pin(pin)
+    try:
+        served, (rc, out, _) = plugin.session(extra=extra)
+    finally:
+        plugin.pin(plugin.sum)
+    person, model = message(out)
+    check(f"{label}: the server starts with no tools, the reason and the off switch",
+          served.names == [] and all(w in served.instructions for w in words) and SWITCH in served.instructions,
+          f"tools={served.names} instructions={served.instructions[:400]!r}")
+    check(f"{label}: the person is told the reason and the off switch",
+          rc == 0 and all(w in person for w in words) and SWITCH in person, f"rc={rc} person={person[:400]!r}")
+    check(f"{label}: the model is told the REPL is not available, the reason and the off switch",
+          "not available in this session" in model and words[0] in model and SWITCH in model, f"model={model[:400]!r}")
+    if not kept:
+        build = plugin.data / "repl" / plugin.name
+        check(f"{label}: nothing is kept", not build.exists(), f"{build} exists")
+    return person
+
+
+def cases(plugin: Plugin, release: Release, archive: pathlib.Path, check) -> None:
+    off_switch_cases(plugin, release, check, "missing")
+    check("off switch, build missing: nothing is created in the plugin's data folder", not plugin.data.exists(),
+          f"{plugin.data} exists")
+
+    # The first session on this machine: one download, which both starts use.
     release.reset("slow-first", 1.0)
     served, (rc, out, _) = plugin.session()
     check("the first session downloads the build once, for the server and the session-start script together",
@@ -199,8 +251,8 @@ def ready_cases(plugin: Plugin, release: Release, check) -> None:
           f"requests={release.requests} tools={served.names} rc={rc} out={out[:300]!r} stderr={served.stderr[:300]!r}")
     check("no lock or partial download is left behind", not leftovers(plugin), str(leftovers(plugin)))
 
-    # 2. A later session: the build is here, nothing is downloaded, nothing shown.
-    release.reset("missing")
+    # A later session: the build is here, nothing is downloaded, nothing shown.
+    release.reset("ok")
     served, (rc, out, _) = plugin.session()
     check("a later session makes no request and shows nothing",
           release.requests == 0 and "run" in served.names and rc == 0 and out == "",
@@ -212,90 +264,57 @@ def ready_cases(plugin: Plugin, release: Release, check) -> None:
     print(f"info the session-start script takes {statistics.median(times) * 1000:.0f} ms with all in place "
           f"(median of 5: {', '.join(f'{t * 1000:.0f}' for t in times)} ms)")
 
-    # 3. The download fails: the server still starts, with no tools and the
-    #    reason; the person and the model are told; the next session tries again.
-    plugin.fresh_data()
-    release.reset("missing")
-    served, (rc, out, _) = plugin.session()
-    person, model = message(out)
+    off_switch_cases(plugin, release, check, "present")
+
     url = f"{release.url}/{plugin.name}.tar.gz"
-    check("a failed download still starts the server, with no tools and the reason for the model",
-          served.names == [] and url in served.instructions and "404" in served.instructions,
-          f"tools={served.names} instructions={served.instructions[:300]!r}")
-    check("a failed download is shown to the person with the URL and the reason",
-          rc == 0 and url in person and "404" in person and "next session tries again" in person,
-          f"rc={rc} person={person[:400]!r}")
-    check("a failed download is told to the model", "not available in this session" in model and url in model,
-          f"model={model[:300]!r}")
+    person = unavailable(plugin, release, check, "a failed download", [url, "404"], mode="missing")
+    check("a failed download is shown to the person as tried again next session", "next session tries again" in person,
+          f"person={person[:400]!r}")
     time.sleep(3)  # sessions are seconds apart, not less
     release.reset("ok")
     served, (rc, out, _) = plugin.session()
     check("the next session tries again and gets the REPL", "run" in served.names and rc == 0 and out == "",
           f"tools={served.names} rc={rc} out={out[:300]!r}")
 
-    # 4. A download that is not the pinned build is refused and not kept.
-    plugin.fresh_data()
-    release.reset("corrupt")
-    rc, out, _ = plugin.prepare()
-    person, _ = message(out)
-    kept = (plugin.data / "repl" / plugin.name).exists()
-    check("a download with another SHA-256 is refused, named and not kept",
-          "SHA-256" in person and plugin.sum in person and not kept, f"kept={kept} person={person[:400]!r}")
+    unavailable(plugin, release, check, "a download with another SHA-256", ["SHA-256", plugin.sum], mode="corrupt",
+                kept=False)
+    unavailable(plugin, release, check, "a pin with no SHA-256 for this platform", ["pins no SHA-256"], pin="")
+    check("a pin with no SHA-256 for this platform downloads nothing", release.requests == 0,
+          f"requests={release.requests}")
+    garbage = b"not a tar archive\n"
+    unavailable(plugin, release, check, "an archive that does not unpack", ["could not unpack"], body=garbage,
+                pin=hashlib.sha256(garbage).hexdigest(), kept=False)
+    incomplete = without_tsc(archive)
+    unavailable(plugin, release, check, "an incomplete build", ["the build is incomplete"], body=incomplete,
+                pin=hashlib.sha256(incomplete).hexdigest())
+    stand_in = plugin.tmp / "uname-bin"
+    stand_in.mkdir(exist_ok=True)
+    (stand_in / "uname").write_text('#!/bin/sh\ncase $1 in -m) echo mips ;; *) echo Plan9 ;; esac\n')
+    (stand_in / "uname").chmod(0o755)
+    unavailable(plugin, release, check, "a platform with no build", ["there is no build for Plan9 mips"],
+                extra={"PATH": f"{stand_in}{os.pathsep}{os.environ.get('PATH', '')}"})
+    check("a platform with no build downloads nothing", release.requests == 0, f"requests={release.requests}")
 
-    # 5. A download slower than the server may wait: the server starts without
-    #    the REPL, the session-start script finishes the download and says to
-    #    reconnect the server.
+    # A download slower than the server may wait: the server starts without
+    # the REPL, the session-start script finishes the download and says to
+    # reconnect the server.
     plugin.fresh_data()
     release.reset("slow-first", 8.0)
     served, (rc, out, _) = plugin.session({"REPL_SERVE_DOWNLOAD_LIMIT": "1"})
     person, model = message(out)
     built = (plugin.data / "repl" / plugin.name / "harness-repl").is_file()
-    check("a download slower than the server may wait leaves the server up without tools",
-          served.names == [] and "could not download" in served.instructions,
+    check("a download slower than the server may wait leaves the server up without tools, naming the off switch",
+          served.names == [] and "could not download" in served.instructions and SWITCH in served.instructions,
           f"tools={served.names} instructions={served.instructions[:300]!r}")
-    check("the session-start script then finishes the download and says to reconnect from /mcp",
-          built and "/mcp" in person and "/mcp" in model, f"built={built} person={person[:400]!r} model={model[:200]!r}")
-
-    # 6. A pin with no SHA-256 for this platform downloads nothing.
-    plugin.fresh_data()
-    release.reset("ok")
-    plugin.pin("")
-    rc, out, _ = plugin.prepare()
-    plugin.pin(plugin.sum)
-    person, _ = message(out)
-    check("a pin with no SHA-256 for this platform is named and nothing is downloaded",
-          "pins no SHA-256" in person and release.requests == 0, f"requests={release.requests} person={person[:300]!r}")
-
-
-SANDBOX_CASES = {
-    "no-bwrap": (["bubblewrap (bwrap) is not installed", "apt install bubblewrap"], False),
-    "apparmor": (["AppArmor", "apparmor-bwrap.sh", "sudo sh"], False),
-    "old-bwrap": (["older than 0.8.0", "Install bubblewrap 0.8.0 or later"], True),
-}
-
-
-def sandbox_case(plugin: Plugin, release: Release, which: str, check) -> None:
-    words, runs = SANDBOX_CASES[which]
-    release.reset("ok")
-    served, (rc, out, _) = plugin.session()
-    person, model = message(out)
-    check(f"[{which}] the session-start script names the cause and the cure to the person",
-          rc == 0 and all(w in person for w in words), f"rc={rc} person={person[:500]!r}")
-    if runs:
-        check(f"[{which}] the REPL still runs, and the model is not told it is missing",
-              "run" in served.names and model == "", f"tools={served.names} model={model[:200]!r}")
-    else:
-        check(f"[{which}] the model is told the REPL is not available, with the cause",
-              "not available in this session" in model and words[0] in model, f"model={model[:300]!r}")
-        check(f"[{which}] the server still starts, with no tools and the cause",
-              served.names == [] and words[0] in served.instructions,
-              f"tools={served.names} instructions={served.instructions[:300]!r}")
+    check("the session-start script then finishes the download and says to reconnect from /mcp, naming the off switch",
+          built and "/mcp" in person and "/mcp" in model and SWITCH in person and SWITCH in model,
+          f"built={built} person={person[:400]!r} model={model[:200]!r}")
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("archive")
-    ap.add_argument("--sandbox", default="ready", choices=["ready", *SANDBOX_CASES])
+    ap.add_argument("--arch", help="run the launcher under `arch -<arch>` (x86_64 under Rosetta)")
     a = ap.parse_args()
     archive = pathlib.Path(a.archive).resolve()
 
@@ -308,12 +327,9 @@ def main() -> int:
 
     release = Release(archive)
     with tempfile.TemporaryDirectory() as tmp_s:
-        plugin = Plugin(pathlib.Path(tmp_s).resolve(), archive, release)
+        plugin = Plugin(pathlib.Path(tmp_s).resolve(), archive, release, a.arch)
         try:
-            if a.sandbox == "ready":
-                ready_cases(plugin, release, check)
-            else:
-                sandbox_case(plugin, release, a.sandbox, check)
+            cases(plugin, release, archive, check)
         except RuntimeError as e:
             check("the run finished", False, str(e))
     release.httpd.shutdown()

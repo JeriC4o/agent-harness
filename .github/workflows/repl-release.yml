@@ -1,11 +1,9 @@
-# Builds the REPL server (repl/) for macOS and Linux and
-# publishes it as a prerelease. Runs on a tag repl-v<version>, where <version>
-# is Cargo.toml's. Every archive is checked by smoke.py before anything is
-# published: once with the sandbox, and once without it (--control), where the
-# sandbox checks must fail, so they cannot pass by accident. prepare_test.py
-# checks the plugin's loader and session-start script against a local release
-# with planted failures, and, on Linux, on machines where the sandbox cannot
-# run: no bubblewrap, AppArmor stopping it, and a bubblewrap older than 0.8.0.
+# Builds the REPL server (repl/server/) for macOS and Linux and publishes it as
+# a release not marked latest. Runs on a tag repl-v<version>, where <version> is
+# Cargo.toml's. Nothing is published until every archive has passed, on its own
+# platform, smoke.py (each refusal and each command let through, shown on the
+# packed build) and prepare_test.py (the launcher of the same commit, with its
+# off switch and every failure planted).
 name: repl release
 
 on:
@@ -31,12 +29,12 @@ jobs:
 
       - name: Check arm64
         run: python3 repl/checks/smoke.py dist/harness-repl-*-darwin-arm64.tar.gz
-      - name: Check arm64 without the sandbox (control)
-        run: python3 repl/checks/smoke.py dist/harness-repl-*-darwin-arm64.tar.gz --control
+      - name: Check the launcher with arm64
+        run: python3 repl/checks/prepare_test.py dist/harness-repl-*-darwin-arm64.tar.gz
       - name: Check x64 under Rosetta
         run: python3 repl/checks/smoke.py dist/harness-repl-*-darwin-x64.tar.gz --arch x86_64
-      - name: Check the loader and the session-start script
-        run: python3 repl/checks/prepare_test.py dist/harness-repl-*-darwin-arm64.tar.gz
+      - name: Check the launcher with x64 under Rosetta
+        run: python3 repl/checks/prepare_test.py dist/harness-repl-*-darwin-x64.tar.gz --arch x86_64
 
       - uses: actions/upload-artifact@v4
         with:
@@ -55,50 +53,28 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-      - name: Install musl and bubblewrap
+      - name: Install musl
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends musl-tools bubblewrap
+          sudo apt-get install -y --no-install-recommends musl-tools
 
       - name: Pack
         env:
           TARGET_CC: musl-gcc
         run: python3 repl/server/package.py --target ${{ matrix.target }} --platform ${{ matrix.platform }} --out dist
 
-      # Ubuntu 24.04 and later let no program but a trusted one build a user
-      # namespace with privileges in it, so bubblewrap fails out of the box.
-      # First: the session-start script must name AppArmor and the cure, and
-      # the server must start with no tools, never unconfined.
-      - name: Check the message while AppArmor stops bubblewrap
-        run: python3 repl/checks/prepare_test.py dist/harness-repl-*-${{ matrix.platform }}.tar.gz --sandbox apparmor
-
       - name: Check on the runner (Ubuntu 24.04, glibc)
         run: python3 repl/checks/smoke.py dist/harness-repl-*-${{ matrix.platform }}.tar.gz
-      - name: Check on the runner without the sandbox (control)
-        run: python3 repl/checks/smoke.py dist/harness-repl-*-${{ matrix.platform }}.tar.gz --control
-      - name: Check the loader and the session-start script on the runner
+      - name: Check the launcher on the runner
         run: python3 repl/checks/prepare_test.py dist/harness-repl-*-${{ matrix.platform }}.tar.gz
-      # Alpine has no curl here, so the loader downloads with wget.
-      - name: Check on Alpine (musl)
+      # Alpine has no curl here, so the launcher downloads with wget.
+      - name: Check on Alpine (musl), in an unprivileged container with python3 and git only
         run: >
-          docker run --rm --privileged -v "$PWD:/w:ro" alpine:3.21 sh -ec
-          'apk add --no-cache python3 git bubblewrap util-linux-misc > /tmp/apk.log;
+          docker run --rm -v "$PWD:/w:ro" alpine:3.21 sh -ec
+          'apk add --no-cache python3 git > /tmp/apk.log;
           mkdir /work; cd /work;
           python3 /w/repl/checks/smoke.py /w/dist/harness-repl-*-${{ matrix.platform }}.tar.gz;
           python3 /w/repl/checks/prepare_test.py /w/dist/harness-repl-*-${{ matrix.platform }}.tar.gz'
-      - name: Check the message on Alpine without bubblewrap
-        run: >
-          docker run --rm --privileged -v "$PWD:/w:ro" alpine:3.21 sh -ec
-          'apk add --no-cache python3 git > /tmp/apk.log;
-          mkdir /work; cd /work;
-          python3 /w/repl/checks/prepare_test.py /w/dist/harness-repl-*-${{ matrix.platform }}.tar.gz --sandbox no-bwrap'
-      - name: Check the message on Ubuntu 22.04, whose bubblewrap is older than 0.8.0
-        run: >
-          docker run --rm --privileged -v "$PWD:/w:ro" ubuntu:22.04 sh -ec
-          'apt-get update -qq > /tmp/apt.log;
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 git bubblewrap curl >> /tmp/apt.log;
-          mkdir /work; cd /work;
-          python3 /w/repl/checks/prepare_test.py /w/dist/harness-repl-*-${{ matrix.platform }}.tar.gz --sandbox old-bwrap'
 
       - uses: actions/upload-artifact@v4
         with:
@@ -120,6 +96,6 @@ jobs:
         run: >
           gh release create "$GITHUB_REF_NAME" dist/*
           --repo "$GITHUB_REPOSITORY"
-          --prerelease
+          --latest=false
           --title "REPL server $GITHUB_REF_NAME (macOS, Linux)"
-          --notes "Prototype build of the REPL server with TypeScript 7's tsc (Apache-2.0; its LICENSE and NOTICE are inside each archive). Built from $GITHUB_SHA."
+          --notes "The harness plugin's REPL server, built from $GITHUB_SHA, packed with TypeScript 7's tsc (Apache-2.0; its LICENSE and NOTICE are inside each archive)."
