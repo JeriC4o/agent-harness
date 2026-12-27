@@ -144,7 +144,8 @@ propagation-patterns|sh:scripts/check-propagation-patterns.sh
 plan-invariants|sh:scripts/check-plan-invariants.sh
 method-purity|sh:scripts/check-method-purity.sh
 instruction-size|sh:scripts/check-instruction-size.sh
-vocabulary|sh:scripts/check-vocabulary.sh'
+vocabulary|sh:scripts/check-vocabulary.sh
+repl-pin|sh:scripts/check-repl-pin.sh'
 
 member_names()   { printf '%s\n' "$MEMBERS" | sed 's/|.*//'; }
 member_scripts() { printf '%s\n' "$MEMBERS" | sed -n 's/^[^|]*|sh:\(..*\)$/\1/p'; }
@@ -192,11 +193,8 @@ EXEMPT_SUITES='scripts/test-install-smoke.sh scripts/test-upgrade-smoke.sh scrip
 # documented member would report `cannot run` on every run.
 # Either way the two directions of the comparison could never agree, and each
 # gate's own test-*.sh suite is its entire mechanical coverage.
-# scripts/check-repl-pin.sh is exempt only until repl/release.pin names a build
-# made from the REPL's sources here: before that it is red by design, and the
-# change that writes such a pin makes it a member and takes it off this list.
 # [exempt-checks]
-EXEMPT_CHECKS='scripts/check-release.sh scripts/check-candidate.sh skills/task/scripts/check-fix-plan.sh scripts/check-spec-criteria.sh scripts/check-plan-convergence.sh scripts/check-plan-links.sh scripts/check-repl-pin.sh'
+EXEMPT_CHECKS='scripts/check-release.sh scripts/check-candidate.sh skills/task/scripts/check-fix-plan.sh scripts/check-spec-criteria.sh scripts/check-plan-convergence.sh scripts/check-plan-links.sh'
 
 in_list() { case " $2 " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 

@@ -212,10 +212,10 @@ glob per backticked token, all on that one line; `none` when the project has no 
 
 ## Build & test commands
 
-No build; the REPL server is built only by its release pipeline. The checks in `AGENTS.md § Build & Test` are the gate: ten structural ones over the repo's
+No build; the REPL server is built only by its release pipeline. The checks in `AGENTS.md § Build & Test` are the gate: eleven structural ones over the repo's
 contents, plus three delivery gates (`test-install-smoke.sh`, `check-release.sh`,
 `test-upgrade-smoke.sh`) that answer the question the structural ones cannot — does this reach a
-consumer. The structural ten run in one call as `bash scripts/run-checks.sh`, which reports a verdict per
+consumer. The structural eleven run in one call as `bash scripts/run-checks.sh`, which reports a verdict per
 member, derives its suite list from the tree rather than carrying one, keeps every member's status instead
 of the last one's, and cross-checks its own member table against the check list in `AGENTS.md` — in both
 directions, for suites and for every structural check that section spells as a script invocation — so a

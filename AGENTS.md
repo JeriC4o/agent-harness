@@ -23,7 +23,7 @@ pipeline compiles; the check list compiles nothing.
 | `%LINT_CMD%` | Lint as the gate | `git ls-files -z '*.sh' \| xargs -0 -n1 bash -n` and `jq -e .` on every manifest — the `xargs` form is load-bearing, see check 4. `run-checks.sh` runs both as its `shell-syntax` and `manifests` members |
 | `<module-path>` | How a module is addressed | a top-level dir: `skills/`, `agents/`, `docs/`, `rules/`, `hooks/` |
 
-**Structural checks that stand in for a test suite** — run all ten before any commit that touches
+**Structural checks that stand in for a test suite** — run all eleven before any commit that touches
 instruction files.
 
 **`bash scripts/run-checks.sh` runs every one of them in a single call**, reporting a verdict per member
@@ -158,9 +158,20 @@ is the same commands.
    malformed glossary entry, an unreadable covered file and a script its tokenizer refuses are each a
    could-not-run. Its verdict line carries the counts, then a per-surface roster. Needs `python3`.
    **Numbered `5e` for the reason item `5a` gives.**
+5f. `bash scripts/check-repl-pin.sh` — `repl/release.pin` names the build made from the REPL's sources as
+   they stand here: its version is `repl/server/Cargo.toml`'s, its address ends in `repl-v<version>`, all
+   four platform checksums are 64 hex digits, and every file under `repl/server/` and `repl/launch.sh`,
+   tracked or untracked-not-ignored, is the same as at the pinned `REPL_COMMIT`, a file on one side only
+   included. So a change to the server or the launcher stays red until a new build is tagged, published
+   and pinned; the release checks under `repl/checks/` are outside that set, so editing one needs no
+   release. The pin is read as text, never sourced. Exits `0 clean / 1 findings / 2 cannot run`; a shallow
+   clone and a pinned commit the clone lacks are could-not-runs naming the fetch. Its verdict line carries
+   the version, the checksum count, the commit and the files compared on each side. Not checked: that the
+   checksums are those of that commit's build — they are copied from the release's published `.sha256`
+   files. **Numbered `5f` for the reason item `5a` gives.**
 
 **Delivery gates** — the checks above validate this repository's CONTENTS; these three validate that the
-contents reach a consumer. The ten structural checks cannot see delivery by construction: the first two
+contents reach a consumer. The eleven structural checks cannot see delivery by construction: the first two
 gates exist because a bug got past every check there was at the time, the third because nothing above it
 walks an upgrade against a *pre-existing* install:
 
@@ -239,6 +250,7 @@ at that heading.
 | `hooks/lib/default-branch.sh` — branch protection and the diff-range guard call it | `scripts/test-hook-behaviour.sh`, `scripts/test-default-branch-hooks.sh` |
 | `.claude/settings.json`, `templates/project/.claude/settings.json` | `scripts/test-hook-behaviour.sh` |
 | `repl/launch.sh`, `repl/release.pin` | `scripts/test-hook-behaviour.sh` |
+| `repl/server/**`, `repl/launch.sh`, `repl/release.pin` | `repl-pin` |
 | `scripts/check-plan-convergence-holding.py` | `scripts/test-check-plan-links.sh` |
 | `scripts/deliberate-absence.sh` | `scripts/test-check-plan-links.sh`, `scripts/test-check-plan-convergence.sh`, `scripts/test-plan-archive.sh` |
 | `docs/plan-invariants.md`, `ai-docs/plans/done/` | `scripts/test-plan-archive.sh` |

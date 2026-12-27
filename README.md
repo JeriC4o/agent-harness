@@ -509,14 +509,15 @@ with findings over could-not-run over clean (exit 1, 2, 0); it derives the suite
 list `AGENTS.md` names — in both directions, for the test suites and for every structural check that
 section spells as a script invocation — so a script-backed gate can be neither documented and never
 wired in, nor wired in and never documented. The
-gate is ten structural checks — JSON manifests parse, every relative link and
+gate is eleven structural checks — JSON manifests parse, every relative link and
 anchor resolves, every `${CLAUDE_PLUGIN_ROOT}` path exists, `bash -n` on every script, this README
 documents an update procedure that actually updates, the propagation reminder's path patterns still agree
 with the Propagation Rule table they are derived from, and the base principles of a spec and a design are
 intact with nothing in the instruction corpus contradicting one or adding a required element, and the
 shipped method files name no project's stack while no file carries another codebase's identifiers,
 every file that loads whole at agent start keeps its size headroom, and no shipped file nor this README
-uses a name the glossary lists as replaced or retired — plus
+uses a name the glossary lists as replaced or retired, and the pinned REPL build is the one made from
+the REPL's sources here — plus
 three
 delivery gates:
 `scripts/test-install-smoke.sh` installs the working tree into a throwaway config and requires the plugin
