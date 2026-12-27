@@ -52,8 +52,9 @@ mode: the REPL cannot read the mode.
 **Every spelling of the program.** The REPL judges the program it is asked to start by the last part of
 its path, so `/usr/bin/git` is git, and looks through a launcher that takes a program and its arguments as
 its own, such as `env`, `nice` or `timeout`; a refused act then starts nothing. It reads only the command
-it starts. What that program goes on to start is not judged — a shell given a command string, an
-interpreter, a script, a git alias that runs a shell command — nor is a program that changes the
+it starts. What that program goes on to start, by name or by full path, is not judged — from a shell
+given a command string, an interpreter, a script, a git alias that runs a shell command — nor is a program
+that changes the
 repository or calls GitHub without git or gh. The plugin's checks on shell commands miss the same routes,
 and a full path as well. This is the known limit the requirements record.
 
